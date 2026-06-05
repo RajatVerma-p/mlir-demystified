@@ -1,0 +1,459 @@
+<section class="module" id="module-3" style="background: var(--color-bg-warm)">
+  <div class="module-content">
+
+    <header class="module-header animate-in">
+      <span class="module-number">03</span>
+      <h1 class="module-title">Dialects &amp; TableGen — Defining Your Own Language</h1>
+      <p class="module-subtitle">How MLIR lets anyone bolt on new operations — and how a code generator writes the tedious C++ for you.</p>
+    </header>
+
+    <div class="module-body">
+
+      <!-- ============ SCREEN 1: HOOK ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">That dotted prefix is a clue</h2>
+        <p>Every operation you have met so far is named like <code>toy.transpose</code> or <code>memref.alloc</code>. That dotted prefix is not decoration — it is a
+          <span class="term" data-definition="A namespace is a labeled bucket that keeps names from colliding. Two teams can both define an op called 'add' as long as they live in different namespaces, like toy.add and gpu.add.">namespace</span>,
+          and it tells you which <strong>dialect</strong> owns the operation.</p>
+        <p>In this module, <em>you</em> become the person who defines a dialect.</p>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">🧩</div>
+          <div class="callout-content">
+            <strong class="callout-title">The metaphor: vocabulary packs for a shared language</strong>
+            <p>One grammar — sentences, nouns, verbs — that everyone agrees on. Each profession brings its own vocabulary pack: doctors add "diagnosis, suture"; pilots add "altitude, throttle." They all talk in the same room because the grammar is shared.</p>
+          </div>
+        </div>
+
+        <p>A <strong>dialect</strong> is a vocabulary pack for MLIR. It adds new operations, types, and attributes under one namespace, while the grammar (Operations, Regions, Blocks) stays universal.</p>
+      </section>
+
+      <!-- ============ SCREEN 2: WHAT A DIALECT ADDS ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">What a vocabulary pack can add</h2>
+        <p>A dialect contributes three kinds of vocabulary. Pick a namespace, then fill these buckets.</p>
+
+        <div class="pattern-cards stagger-children">
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-2)">
+            <div class="pattern-icon" style="background: var(--color-actor-2)">⚙️</div>
+            <h4 class="pattern-title">Operations</h4>
+            <p class="pattern-desc">The verbs — actions like <code>toy.transpose</code> or <code>toy.constant</code>.</p>
+          </div>
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-3)">
+            <div class="pattern-icon" style="background: var(--color-actor-3)">📦</div>
+            <h4 class="pattern-title">Types</h4>
+            <p class="pattern-desc">The shapes of data — e.g. a tensor of 64-bit floats.</p>
+          </div>
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-4)">
+            <div class="pattern-icon" style="background: var(--color-actor-4)">🏷️</div>
+            <h4 class="pattern-title">Attributes</h4>
+            <p class="pattern-desc">Compile-time-constant data stuck onto an op, like <code>{inplace = true}</code>.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is a dialect in MLIR?"</strong>
+            <p><strong>Model answer:</strong> A namespaced collection of operations, types, and attributes that extends MLIR. Each dialect has a unique namespace prefix (e.g. <code>affine</code>, <code>gpu</code>, <code>llvm</code>), and multiple dialects coexist in one module.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 3: DECLARING A DIALECT (CODE↔ENGLISH A) ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Step 1 — Declare the dialect</h2>
+        <p>You almost never hand-write the C++. You write a short
+          <span class="term" data-definition="Declarative means you describe WHAT you want, not the step-by-step HOW. You state the facts; a tool figures out the code. The opposite is imperative, where you write every instruction yourself.">declarative</span>
+          description in a
+          <span class="term" data-definition="TableGen is a little language from the LLVM project for writing structured records (.td files). A tool reads those records and emits real C++ source code from them.">TableGen</span>
+          file. Here is how you announce a brand-new dialect.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — Ops.td</span>
+            <pre><code><span class="code-line"><span class="code-keyword">def</span> Toy_Dialect : <span class="code-function">Dialect</span> {</span>
+<span class="code-line">  <span class="code-comment">// The namespace of our dialect; matches ToyDialect::getDialectNamespace.</span></span>
+<span class="code-line">  <span class="code-keyword">let</span> name = <span class="code-string">"toy"</span>;</span>
+<span class="code-line">  <span class="code-keyword">let</span> summary = <span class="code-string">"A high-level dialect for analyzing and optimizing the Toy language"</span>;</span>
+<span class="code-line">  <span class="code-comment">// The C++ namespace that the dialect class definition resides in.</span></span>
+<span class="code-line">  <span class="code-keyword">let</span> cppNamespace = <span class="code-string">"toy"</span>;</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Declare a new dialect by inheriting from the built-in <code>Dialect</code>. <code>def</code> is TableGen for "define a record."</p>
+              <p class="tl">The namespace prefix. From now on, every op you define here is named <code>toy.something</code>.</p>
+              <p class="tl">A human-readable one-liner — documentation that lives right next to the definition.</p>
+              <p class="tl">Tells the code generator which C++ namespace to put the generated classes in.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 4: DEFINING AN OP (CODE↔ENGLISH B) ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Step 2 — Define an operation</h2>
+        <p>Now add a verb to the vocabulary. This declares <code>toy.constant</code> — an op whose data is baked in at compile time.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — Ops.td</span>
+            <pre><code><span class="code-line"><span class="code-keyword">def</span> ConstantOp : <span class="code-function">Toy_Op</span>&lt;<span class="code-string">"constant"</span>&gt; {</span>
+<span class="code-line">  <span class="code-keyword">let</span> summary = <span class="code-string">"constant operation"</span>;</span>
+<span class="code-line">  <span class="code-comment">// The constant operation takes an attribute as the only input.</span></span>
+<span class="code-line">  <span class="code-comment">// `F64ElementsAttr` corresponds to a 64-bit floating-point ElementsAttr.</span></span>
+<span class="code-line">  <span class="code-keyword">let</span> arguments = (ins F64ElementsAttr:$value);</span>
+<span class="code-line">  <span class="code-comment">// The constant operation returns a single value of TensorType.</span></span>
+<span class="code-line">  <span class="code-keyword">let</span> results = (outs F64Tensor);</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Define an operation called <code>constant</code> in the toy dialect. Its textual name becomes <code>toy.constant</code>.</p>
+              <p class="tl">A one-line summary for the docs.</p>
+              <p class="tl">Declare the inputs. The only input is an <em>attribute</em> named <code>value</code> holding a grid of 64-bit floats — the data is baked in at compile time, not computed.</p>
+              <p class="tl">Declare what it produces: one tensor of 64-bit floats.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "Attribute vs operand — what's the difference?"</strong>
+            <p><strong>Model answer:</strong> An operand is a runtime
+              <span class="term" data-definition="SSA (Static Single Assignment) value: a result computed during execution. Each value is assigned exactly once and then flows into other ops as an operand.">SSA value</span>
+              computed during execution. An attribute is compile-time-constant data baked onto the op (e.g. <code>{inplace = true}</code>). Same distinction as "known at compile time" vs "known at run time."</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 5: THE GENERATED IR ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">What that op looks like in the wild</h2>
+        <p>Once defined, an instance of your op shows up in the IR text like this — no operands <code>()</code>, the data living in the <code>value</code> attribute.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — MLIR text</span>
+            <pre><code><span class="code-line">%0 = <span class="code-string">"toy.constant"</span>() {value = dense&lt;<span class="code-number">1.0</span>&gt; : tensor&lt;<span class="code-number">2</span>x<span class="code-number">3</span>xf64&gt;} : () -&gt; tensor&lt;<span class="code-number">2</span>x<span class="code-number">3</span>xf64&gt;</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">This is one instance of the op you just defined.</p>
+              <p class="tl">Empty <code>()</code> means no operands — nothing is fed in at runtime.</p>
+              <p class="tl">The data lives in the <code>value</code> attribute (a 2×3 grid of 1.0s).</p>
+              <p class="tl">It produces one 2×3 tensor of 64-bit floats.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 6: THE HERO — ODS → mlir-tblgen → C++ FLOW ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The magic step: a code generator does the typing</h2>
+        <p>You wrote ~7 lines of declaration. But your compiler needs a full C++ class — constructors, getters, a verifier. Who writes all that? A tool called
+          <span class="term" data-definition="mlir-tblgen is the code-generator program. It reads your .td declarations and emits C++ source files (.inc) that your compiler then includes and compiles.">mlir-tblgen</span>.
+          Watch your <code>ConstantOp</code> definition travel down the assembly line.</p>
+
+        <div class="flow-animation" id="flow-ods-pipeline" data-steps="[
+          {&quot;highlight&quot;:&quot;flow-actor-1&quot;,&quot;label&quot;:&quot;You write the ConstantOp definition by hand — about 7 lines of declarative TableGen in Ops.td.&quot;},
+          {&quot;highlight&quot;:&quot;flow-actor-2&quot;,&quot;label&quot;:&quot;The ConstantOp definition is handed to mlir-tblgen, the code generator.&quot;,&quot;packet&quot;:true,&quot;from&quot;:&quot;actor-1&quot;,&quot;to&quot;:&quot;actor-2&quot;},
+          {&quot;highlight&quot;:&quot;flow-actor-2&quot;,&quot;label&quot;:&quot;mlir-tblgen reads the record and expands it into a full C++ class — builders, accessors, and a verifier hook.&quot;},
+          {&quot;highlight&quot;:&quot;flow-actor-3&quot;,&quot;label&quot;:&quot;Out come generated files: Ops.h.inc and Ops.cpp.inc — real C++ you never typed.&quot;,&quot;packet&quot;:true,&quot;from&quot;:&quot;actor-2&quot;,&quot;to&quot;:&quot;actor-3&quot;},
+          {&quot;highlight&quot;:&quot;flow-actor-4&quot;,&quot;label&quot;:&quot;Your compiler includes the generated C++ and uses the strongly-typed ConstantOp class as if you had written it.&quot;,&quot;packet&quot;:true,&quot;from&quot;:&quot;actor-3&quot;,&quot;to&quot;:&quot;actor-4&quot;}
+        ]">
+          <div class="flow-actors">
+            <div class="flow-actor" id="flow-actor-1">
+              <div class="flow-actor-icon">📝</div>
+              <span>Ops.td<br><small>you write this</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-2">
+              <div class="flow-actor-icon">⚙️</div>
+              <span>mlir-tblgen<br><small>the generator</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-3">
+              <div class="flow-actor-icon">📄</div>
+              <span>Ops.h.inc / Ops.cpp.inc<br><small>generated C++</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-4">
+              <div class="flow-actor-icon">🛠️</div>
+              <span>Your compiler<br><small>uses ConstantOp</small></span>
+            </div>
+          </div>
+
+          <div class="flow-packet" id="flow-packet"></div>
+
+          <div class="flow-step-label" id="flow-label">Click "Next Step" to watch the ConstantOp definition become C++.</div>
+
+          <div class="flow-controls">
+            <button class="btn flow-next-btn">Next Step</button>
+            <button class="btn flow-reset-btn">Restart</button>
+            <span class="flow-progress"></span>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">💡</div>
+          <div class="callout-content">
+            <strong class="callout-title">Aha — TableGen is just a code generator</strong>
+            <p>It feels like magic, but it is not. You write a short declaration; it writes the tedious C++.
+              <span class="term" data-definition="Boilerplate is repetitive code you have to write the same way every time — constructors, getters, plumbing — that carries no real logic of its own.">Boilerplate</span>
+              vanishes. Same idea as a form-letter template: fill three blanks, get a full letter.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 7: ODS INTERVIEW Q + WHAT YOU GET FOR FREE ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">What you get for free</h2>
+        <p>From those few lines, <em>
+          <span class="term" data-definition="Code generation (codegen) is when a program writes source code for you, instead of you typing it by hand. The output is normal code that gets compiled like anything else.">code generation</span>
+        </em> hands you a complete C++ class. Each piece below was written by the machine, not you.</p>
+
+        <div class="badge-list">
+          <div class="badge-item">
+            <code class="badge-code">builder</code>
+            <span class="badge-desc"><span class="term" data-definition="A builder is a helper function that constructs a new op for you, filling in the required fields — so you don't assemble the raw object by hand.">A constructor helper</span> to create a <code>toy.constant</code> in code.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">accessor</code>
+            <span class="badge-desc"><span class="term" data-definition="An accessor is an auto-generated getter method, like value(), that reads one named field off the op without you indexing into a generic list.">A named getter</span> like <code>getValue()</code> to read the attribute back.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">verifier</code>
+            <span class="badge-desc">A <span class="term" data-definition="A verifier is a check that runs on an op to confirm it is well-formed — right number of operands, right types — and rejects it if not.">correctness checker</span> that rejects malformed ops automatically.</span>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is ODS / TableGen, and why not just write C++?"</strong>
+            <p><strong>Model answer:</strong>
+              <span class="term" data-definition="ODS = Operation Definition Specification. The MLIR-specific set of TableGen building blocks (Dialect, Op, arguments, results) used to describe operations declaratively.">ODS</span>
+              (Operation Definition Specification) is a declarative
+              <span class="term" data-definition="DSL = Domain-Specific Language: a mini-language built for one job, rather than a general-purpose language like Python or C++.">DSL</span>
+              written in <code>.td</code> files. <code>mlir-tblgen</code> reads it and auto-generates the C++ classes, builders, accessors, and verifier hooks — removing huge amounts of boilerplate and keeping docs next to the definitions.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 8: OP vs OPERATION ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Op vs Operation — a subtle but classic question</h2>
+        <p>Two words that sound identical mean different things. Think of a parcel-tracking system: every package is a generic <em>parcel</em>, but a typed label tells you exactly what's inside.</p>
+
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-3)">📦</div>
+            <div>
+              <strong>Operation — the generic parcel</strong>
+              <p>The
+                <span class="term" data-definition="Type-erased means the specific type info is hidden behind a generic handle. Everything is just an Operation*, regardless of which dialect op it really is.">type-erased</span>
+                runtime object. Every op is an <code>Operation*</code> underneath.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-2)">🏷️</div>
+            <div>
+              <strong>Op (e.g. <code>ConstantOp</code>) — the typed label</strong>
+              <p>A lightweight, strongly-typed C++ wrapper generated by ODS, giving you named
+                <span class="term" data-definition="An accessor is an auto-generated getter method that reads one named field off the op.">accessors</span>
+                over that generic Operation.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "Op vs Operation — what's the difference?"</strong>
+            <p><strong>Model answer:</strong> <code>Operation</code> is the generic, type-erased runtime object (every op is an <code>Operation*</code>). An <code>Op</code> like <code>TransposeOp</code> is a lightweight, strongly-typed C++ wrapper generated by ODS that gives you named accessors and a verified interface over that generic <code>Operation</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 9: UNREGISTERED OPS ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The danger of staying unregistered</h2>
+        <p>MLIR can read and re-print an op it has <em>never heard of</em>, because the generic form is fully self-describing. Watch this — <code>toy.transpose</code> with no dialect loaded:</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — MLIR text</span>
+            <pre><code><span class="code-line"><span class="code-keyword">func.func</span> <span class="code-function">@toy_func</span>(%tensor: tensor&lt;<span class="code-number">2</span>x<span class="code-number">3</span>xf64&gt;) -&gt; tensor&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt; {</span>
+<span class="code-line">  %t_tensor = <span class="code-string">"toy.transpose"</span>(%tensor) { inplace = <span class="code-keyword">true</span> } : (tensor&lt;<span class="code-number">2</span>x<span class="code-number">3</span>xf64&gt;) -&gt; tensor&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt;</span>
+<span class="code-line">  <span class="code-keyword">return</span> %t_tensor : tensor&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt;</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">A function that takes a 2×3 tensor and promises a 3×2 tensor back.</p>
+              <p class="tl">It calls <code>toy.transpose</code> — but MLIR has no ODS definition for it loaded.</p>
+              <p class="tl">MLIR still parses and re-prints it perfectly (this is called a
+                <span class="term" data-definition="Round-trip means you can parse text into the in-memory IR and print it back out, getting identical text. It proves the format is self-describing.">round-trip</span>),
+                because the generic form spells out operands, attributes, and result types.</p>
+              <p class="tl">But it knows <em>nothing</em> about the op's meaning — no verification of operand counts or types.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-warning">
+          <div class="callout-icon">⚠️</div>
+          <div class="callout-content">
+            <strong class="callout-title">Why avoid unregistered ops in production</strong>
+            <p>Because nothing checks the semantics, every transform must treat the op conservatively. Fine for bootstrapping a new project — discouraged once a system matures.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is an 'unregistered' operation, and why avoid it?"</strong>
+            <p><strong>Model answer:</strong> MLIR can parse and round-trip ops it doesn't know, because the generic form is self-describing. But it then knows nothing about their semantics — no verification of operand counts, types, or results — so transforms must be conservative. Fine for bootstrapping, discouraged in mature systems.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 10: QUIZ ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Check your understanding</h2>
+        <p>No definitions to recite — these are the situations a real engineer reasons through.</p>
+
+        <div class="quiz-container" id="quiz-module3">
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Exactly. 'Add a dialect' concretely means: choose a namespace, then declare your ops, types, and attributes — almost always in ODS (.td files) so mlir-tblgen generates the C++ plumbing."
+               data-explanation-wrong="Not quite. A dialect is not a new compiler or a fork of MLIR — it is a namespaced vocabulary pack (ops, types, attributes) you declare, usually in ODS.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Architecture</span>
+                <p>You're adding support for a new NPU. An engineer suggests defining a new dialect. What does that concretely require?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Forking the MLIR repository and rewriting the IR grammar for the NPU.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Picking a unique namespace and declaring the NPU's ops, types, and attributes — usually in ODS.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Writing the whole thing in hand-rolled C++ because TableGen can't express custom hardware.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-a"
+               data-explanation-right="Right. 'inplace' is known when you write the program, never computed at runtime — that's the definition of an attribute. Operands are runtime SSA values."
+               data-explanation-wrong="Reconsider what 'inplace = true' is. It's fixed when the op is written, not produced by another op at runtime — so it belongs as an attribute, not an operand.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Decision</span>
+                <p>Should the <code>inplace = true</code> on <code>toy.transpose</code> be an operand or an attribute? Why?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>An attribute — it's compile-time-constant data, not something computed at runtime.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>An operand — every input to an op must be an operand.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Either works identically; the distinction is purely cosmetic.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-c"
+               data-explanation-right="Exactly. Operation is the generic type-erased runtime object; an Op like ConstantOp is the strongly-typed ODS-generated wrapper that gives you named accessors over it."
+               data-explanation-wrong="Not quite. They're not synonyms, and Op isn't the 'slow' version. Operation is the generic runtime object; an Op is the lightweight typed wrapper generated by ODS.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Interview framing</span>
+                <p>An interviewer asks you to distinguish <code>Op</code> from <code>Operation</code>. Which framing is correct?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>They're synonyms — MLIR uses both words for the exact same thing.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span><code>Op</code> is a slower, debug-only version of <code>Operation</code>.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span><code>Operation</code> is the generic type-erased runtime object; an <code>Op</code> is the typed C++ wrapper ODS generates over it.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Spot on. With no ODS definition loaded, the op is unregistered — MLIR round-trips it but has no verifier for it, so wrong operand counts slip through silently."
+               data-explanation-wrong="That's not the likely cause. The verifier only runs when the op is registered via an ODS definition. If it never fires, the op is almost certainly unregistered.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Debugging</span>
+                <p>Your custom op parses fine, but the verifier never catches a wrong operand count. What likely went wrong?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>The MLIR parser is buggy and silently skips verification.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>The op is unregistered — no ODS definition is loaded, so there's no verifier to run.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Verifiers only run on built-in dialects; custom dialects can't have them.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <button class="quiz-check-btn" onclick="checkQuiz('quiz-module3')">Check Answers</button>
+          <button class="quiz-reset-btn" onclick="resetQuiz('quiz-module3')">Try Again</button>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 11: BRIDGE TO NEXT MODULE ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Next: follow the wires</h2>
+        <p>You can now <em>define</em> operations — the nouns and verbs of your dialect. But operations don't stand alone; they're wired together by <strong>values</strong> that flow from one op's result into another op's operand.</p>
+        <div class="callout callout-info">
+          <div class="callout-icon">🔌</div>
+          <div class="callout-content">
+            <strong class="callout-title">Coming up — SSA, Values &amp; Def-Use Chains</strong>
+            <p>We've defined operations. Next, we follow the wires between them — the values that connect every op into a graph.</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</section>

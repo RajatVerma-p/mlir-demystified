@@ -1,0 +1,450 @@
+<section class="module" id="module-1" style="background: var(--color-bg)">
+  <div class="module-content">
+    <header class="module-header animate-in">
+      <span class="module-number">01</span>
+      <h1 class="module-title">What MLIR Is &amp; Why It Exists</h1>
+      <p class="module-subtitle">The shared machinery behind every modern AI compiler — explained from zero.</p>
+    </header>
+
+    <div class="module-body">
+
+      <!-- SCREEN 1: The one-paragraph "what is this thing" -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">First, the one-sentence version</h2>
+        <p>
+          <span class="term" data-definition="MLIR stands for Multi-Level Intermediate Representation. It's reusable plumbing for building compilers — software that translates one form of code into another.">MLIR</span>
+          is reusable plumbing for building
+          <span class="term" data-definition="A compiler is a program that translates code written for humans (high-level) into instructions a machine can actually run (low-level). Think of it as a translator that turns a recipe into precise robot-arm movements.">compilers</span>.
+          It lives inside the
+          <span class="term" data-definition="LLVM is a large open-source project for building compilers. The 'monorepo' is the single Git repository at github.com/llvm/llvm-project that holds all of LLVM's pieces, including MLIR.">LLVM monorepo</span>,
+          began at Google, and was donated to the LLVM Foundation in 2019.
+        </p>
+        <div class="callout callout-info">
+          <div class="callout-icon">🧭</div>
+          <div class="callout-content">
+            <strong class="callout-title">Where it lives</strong>
+            <p>MLIR is the <code>mlir/</code> directory inside <code>github.com/llvm/llvm-project</code>. It's not a separate download — it's a first-class part of LLVM.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 2: Opening hook + relatable scenario -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Why you should care</h2>
+        <p>
+          Every time you run a PyTorch model on a GPU, or an AI model compiles to run on a phone chip, something has to translate your high-level code down to the metal.
+        </p>
+        <p>
+          For years, every framework reinvented that translation machinery from scratch. <strong>MLIR is the shared machinery they all now build on.</strong>
+        </p>
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-1)">🗣️</div>
+            <div>
+              <strong>You tell an AI: "compile this model for my GPU"</strong>
+              <p>By the end of this module you'll know what's actually happening under the hood.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-2)">👂</div>
+            <div>
+              <strong>You hear engineers say: "we're adding an MLIR dialect"</strong>
+              <p>You'll be able to reason about it — and ask sharper questions.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 3: The metaphor — shipping container port -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The metaphor: a universal shipping container port</h2>
+        <p>
+          Before standardized containers, every cargo type — loose grain, barrels, crates — needed its own custom ship, crane, and dock. Total chaos.
+        </p>
+        <div class="pattern-cards">
+          <div class="pattern-card" style="border-top: 3px solid var(--color-actor-3)">
+            <div class="pattern-icon" style="background: var(--color-actor-3)">🌾</div>
+            <h4 class="pattern-title">Before: custom everything</h4>
+            <p class="pattern-desc">Grain, barrels, and crates each needed a bespoke ship and crane. Nothing was reusable.</p>
+          </div>
+          <div class="pattern-card" style="border-top: 3px solid var(--color-actor-1)">
+            <div class="pattern-icon" style="background: var(--color-actor-1)">📦</div>
+            <h4 class="pattern-title">The container: one standard box</h4>
+            <p class="pattern-desc">Standardize the <em>box</em>, and any crane, ship, or truck can handle anything inside it.</p>
+          </div>
+          <div class="pattern-card" style="border-top: 3px solid var(--color-actor-2)">
+            <div class="pattern-icon" style="background: var(--color-actor-2)">⚙️</div>
+            <h4 class="pattern-title">MLIR = that standard box</h4>
+            <p class="pattern-desc">One uniform structure (the <em>Operation</em>) holds a TensorFlow graph, a math expression, or a GPU instruction — so the same tools handle them all.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 4: Group chat animation — 2017 vs today -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The problem MLIR solved (a group chat)</h2>
+        <p>
+          Picture a chat called <strong>"Building a new compiler (2017 vs today)."</strong> Three teams are stuck rebuilding the same plumbing — until someone shows up.
+        </p>
+        <div class="chat-window" id="chat-why-mlir">
+          <div class="chat-messages">
+            <div class="chat-message" data-msg="0" data-sender="tf" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-1)">TF</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-1)">TensorFlow</span>
+                <p>Ugh. I have to build my own SSA IR + pass manager + optimizer from scratch. Again.</p>
+              </div>
+            </div>
+            <div class="chat-message" data-msg="1" data-sender="pt" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-2)">PT</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-2)">PyTorch</span>
+                <p>Same here. Rewriting the exact same compiler plumbing nobody outside our team will ever reuse.</p>
+              </div>
+            </div>
+            <div class="chat-message" data-msg="2" data-sender="chip" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-3)">🔌</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-3)">A new startup chip</span>
+                <p>We're a 10-person team and we have to reinvent ALL of this just to run models on our hardware?!</p>
+              </div>
+            </div>
+            <div class="chat-message" data-msg="3" data-sender="mlir" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-accent)">ML</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-accent)">MLIR</span>
+                <p>Use me. I give you the IR plumbing — structure, pass manager, verifier. You just define your own <em>dialect</em>.</p>
+              </div>
+            </div>
+            <div class="chat-message" data-msg="4" data-sender="tf" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-1)">TF</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-1)">TensorFlow</span>
+                <p>Wait — so I describe MY operations, and the optimization machinery comes free?</p>
+              </div>
+            </div>
+            <div class="chat-message" data-msg="5" data-sender="chip" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-3)">🔌</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-3)">A new startup chip</span>
+                <p>That's the whole compiler-team's worth of work we don't have to do. We're in.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="chat-typing" id="chat-typing" style="display:none">
+            <div class="chat-avatar" id="typing-avatar">?</div>
+            <div class="chat-typing-dots">
+              <span class="typing-dot"></span>
+              <span class="typing-dot"></span>
+              <span class="typing-dot"></span>
+            </div>
+          </div>
+
+          <div class="chat-controls">
+            <button class="btn chat-next-btn">Next Message</button>
+            <button class="btn chat-all-btn">Play All</button>
+            <button class="btn chat-reset-btn">Replay</button>
+            <span class="chat-progress"></span>
+          </div>
+        </div>
+        <div class="callout callout-accent">
+          <div class="callout-icon">💡</div>
+          <div class="callout-content">
+            <strong class="callout-title">The core idea</strong>
+            <p>Before MLIR, every compiler rebuilt the same <span class="term" data-definition="SSA (Static Single Assignment) is a way of writing a program where every value is assigned exactly once. It makes it much easier for a compiler to track and optimize data — like giving every box in a warehouse a unique label that never gets reused.">SSA</span> plumbing. MLIR provides it once, and lets each team plug in their own operations.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 5: Interview Question 1 -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">What an interviewer actually asks</h2>
+        <div class="callout callout-info">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is MLIR and what problem does it solve?"</strong>
+            <p>A reusable compiler infrastructure for building domain-specific compilers. It solves the <em>re-implementation</em> problem: before MLIR, every compiler (TensorFlow, XLA, etc.) rebuilt SSA IR, pass managers, and optimization plumbing. MLIR provides that plumbing once — plus the ability to define your own operations and types via <em>dialects</em>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 6: First look at MLIR text — code↔English -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Your first look at MLIR (it's just text)</h2>
+        <p>
+          Here's a real, faithful excerpt from MLIR's own docs (<code>mlir/docs/LangRef.md</code>). Notice operations from <em>different</em> dialects living together in one function.
+        </p>
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE</span>
+            <pre><code><span class="code-line"><span class="code-function">func.func</span> @mul(%A: <span class="code-keyword">tensor</span>&lt;100x?xf32&gt;, %B: <span class="code-keyword">tensor</span>&lt;?x50xf32&gt;) -&gt; (<span class="code-keyword">tensor</span>&lt;100x50xf32&gt;) {</span>
+<span class="code-line">  <span class="code-comment">// Compute the inner dimension of %A using the dim operation.</span></span>
+<span class="code-line">  %n = <span class="code-function">memref.dim</span> %A, 1 : <span class="code-keyword">tensor</span>&lt;100x?xf32&gt;</span>
+<span class="code-line">  <span class="code-comment">// Allocate addressable "buffers" and copy tensors into them.</span></span>
+<span class="code-line">  %A_m = <span class="code-function">memref.alloc</span>(%n) : <span class="code-keyword">memref</span>&lt;100x?xf32&gt;</span>
+<span class="code-line">  ...</span>
+<span class="code-line">  <span class="code-keyword">return</span> %C : <span class="code-keyword">tensor</span>&lt;100x50xf32&gt;</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Define a function named <code>mul</code>. <code>func.func</code> means "the function operation from the <strong>func</strong> dialect" — the dialect name is the part before the dot.</p>
+              <p class="tl">A comment. MLIR text is human-readable, just like normal code.</p>
+              <p class="tl">Ask for a dimension size. <code>memref.dim</code> is an operation from the <strong>memref</strong> dialect. Different dialects (func, memref, tensor) coexist in one function — that's the multi-level idea in action.</p>
+              <p class="tl">Reserve memory and prepare to copy data into it.</p>
+              <p class="tl">Hand back the result value <code>%C</code> with its type — a 100×50 grid of 32-bit floats.</p>
+            </div>
+          </div>
+        </div>
+        <p>
+          About <code>%A: tensor&lt;100x?xf32&gt;</code>:
+          <span class="term" data-definition="The % marks a value — a named piece of data flowing through the program. In MLIR, every result has a unique name like %A or %n.">%A</span>
+          is a value. Its type is a
+          <span class="term" data-definition="A tensor is a multi-dimensional grid of numbers — the basic data type of machine learning. A list of numbers is a 1-D tensor; an image is a 3-D tensor.">tensor</span>
+          that is 100 rows by an <em>unknown</em> number of columns (<code>?</code>) of 32-bit floats. MLIR tracks shapes right in the type.
+        </p>
+      </section>
+
+      <!-- SCREEN 7: aha callout — graph of Operations and Values -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The seed for everything that follows</h2>
+        <div class="callout callout-accent">
+          <div class="callout-icon">💡</div>
+          <div class="callout-content">
+            <strong class="callout-title">Straight from the MLIR docs</strong>
+            <p>"MLIR is fundamentally based on a graph-like data structure of nodes, called <em>Operations</em>, and edges, called <em>Values</em>."</p>
+          </div>
+        </div>
+        <p>
+          So an
+          <span class="term" data-definition="An Operation is the single, uniform building block of MLIR. Almost everything — a function, a math add, a GPU instruction — is an Operation. It's the 'shipping container' of the metaphor.">operation</span>
+          is a node, and a value is the data flowing between nodes. Hold onto that — we crack an Operation open in the next module.
+        </p>
+      </section>
+
+      <!-- SCREEN 8: The three pillars — pattern cards -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">MLIR's three pillars</h2>
+        <div class="pattern-cards">
+          <div class="pattern-card" style="border-top: 3px solid var(--color-actor-1)">
+            <div class="pattern-icon" style="background: var(--color-actor-1)">🧩</div>
+            <h4 class="pattern-title">Extensible</h4>
+            <p class="pattern-desc">No fixed set of operations or types. You define your own via dialects — MLIR doesn't bake in what counts as an instruction.</p>
+          </div>
+          <div class="pattern-card" style="border-top: 3px solid var(--color-actor-2)">
+            <div class="pattern-icon" style="background: var(--color-actor-2)">🪜</div>
+            <h4 class="pattern-title">Multi-Level</h4>
+            <p class="pattern-desc">Many abstractions at once — a high-level matrix multiply can sit right next to low-level machine instructions in the same IR.</p>
+          </div>
+          <div class="pattern-card" style="border-top: 3px solid var(--color-actor-3)">
+            <div class="pattern-icon" style="background: var(--color-actor-3)">♻️</div>
+            <h4 class="pattern-title">Reusable</h4>
+            <p class="pattern-desc">The pass manager, verifier, and printer come free. Define your dialect, get the whole toolchain.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 9: Progressive lowering flow animation -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">"Multi-Level" in motion: progressive lowering</h2>
+        <p>
+          The superpower is <strong>multi-level</strong>: MLIR represents your program at many abstraction levels and gradually
+          <span class="term" data-definition="Lowering means translating code from a higher level of abstraction (closer to human ideas, like 'multiply these matrices') to a lower one (closer to the hardware, like individual machine instructions). It's done step by step, not in one giant leap.">lowers</span>
+          from high to low — reusing one common toolset the whole way down. Step through it:
+        </p>
+        <div class="flow-animation" data-steps='[
+          {"highlight":"flow-actor-1","label":"You start high: a single linalg matmul (multiply these two matrices)."},
+          {"highlight":"flow-actor-2","label":"Lower one step: the matmul becomes explicit loops over the numbers.","packet":true,"from":"actor-1","to":"actor-2"},
+          {"highlight":"flow-actor-3","label":"Lower again: the loops become low-level LLVM dialect instructions, almost machine code.","packet":true,"from":"actor-2","to":"actor-3"}
+        ]'>
+          <div class="flow-actors">
+            <div class="flow-actor" id="flow-actor-1">
+              <div class="flow-actor-icon">🧮</div>
+              <span>linalg matmul (high)</span>
+            </div>
+            <div class="flow-actor" id="flow-actor-2">
+              <div class="flow-actor-icon">🔁</div>
+              <span>explicit loops (mid)</span>
+            </div>
+            <div class="flow-actor" id="flow-actor-3">
+              <div class="flow-actor-icon">🔧</div>
+              <span>llvm instructions (low)</span>
+            </div>
+          </div>
+
+          <div class="flow-packet" id="flow-packet"></div>
+
+          <div class="flow-step-label" id="flow-label">Click "Next Step" to begin</div>
+
+          <div class="flow-controls">
+            <button class="btn flow-next-btn">Next Step</button>
+            <button class="btn flow-reset-btn">Restart</button>
+            <span class="flow-progress"></span>
+          </div>
+        </div>
+        <div class="callout callout-info">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What does the 'Multi-Level' in MLIR mean?"</strong>
+            <p>A single IR can host multiple dialects representing different abstraction levels simultaneously — e.g. a high-level <code>linalg</code> matmul next to low-level <code>llvm</code> instructions. This enables <em>progressive lowering</em> rather than one giant, lossy jump.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 10: MLIR vs LLVM IR -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">MLIR vs. LLVM IR — the key distinction</h2>
+        <p>
+          People mix these up constantly. The difference is one word: <strong>extensible</strong>.
+        </p>
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-4)">🔒</div>
+            <div>
+              <strong>LLVM IR — one fixed, low-level instruction set</strong>
+              <p>Essentially <em>one</em> dialect's worth of abstraction. You take what's given; you can't add new instruction kinds.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-accent)">🔓</div>
+            <div>
+              <strong>MLIR — no fixed set of operations or types</strong>
+              <p>It can represent LLVM IR as <em>one of many</em> dialects, and also represent things far above it: tensors, loops, whole graphs.</p>
+            </div>
+          </div>
+        </div>
+        <p>
+          (<span class="term" data-definition="An intermediate representation (IR) is the in-between form a compiler uses — not the original human code, not the final machine code, but a structured middle stage that's easy to analyze and transform.">IR</span> = intermediate representation;
+          <span class="term" data-definition="A dialect is a named, self-contained set of operations and types in MLIR — like a vocabulary for one domain. The 'func' dialect knows about functions; the 'gpu' dialect knows about GPU concepts.">dialect</span> = a named vocabulary of operations.)
+        </p>
+      </section>
+
+      <!-- SCREEN 11: where MLIR sits — frontend/backend -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Where MLIR sits in the pipeline</h2>
+        <div class="flow-steps">
+          <div class="flow-step">
+            <div class="flow-step-num">1</div>
+            <p>A <span class="term" data-definition="The frontend is the part of a compiler that reads and understands the original source code — the 'intake' that turns your code into the compiler's internal form.">frontend</span> reads your PyTorch / TensorFlow model</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">2</div>
+            <p>MLIR holds &amp; transforms it across many dialect levels</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">3</div>
+            <p>A <span class="term" data-definition="The backend is the part of a compiler that emits the final machine code for a specific piece of hardware — the 'output' stage that targets your GPU, CPU, or phone chip.">backend</span> emits code for your GPU / phone chip</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 12: Quiz -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Check your understanding</h2>
+        <div class="quiz-container" id="quiz-module1">
+
+          <div class="quiz-question-block"
+               data-correct="opt-multilevel"
+               data-explanation-right="Exactly — MLIR's extensibility lets one IR hold both high-level tensor ops and low-level instructions, lowering progressively. Raw LLVM IR is a single fixed low-level set with no room for the high-level layer."
+               data-explanation-wrong="Not quite. Raw LLVM IR is a fixed, low-level instruction set — it can't natively represent high-level tensor operations. MLIR's edge is that it can hold BOTH levels at once and lower between them.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario</span>
+                <p>You're choosing an IR for a new ML-chip compiler that needs to represent both high-level tensor ops AND low-level instructions. Why is MLIR a better fit than raw LLVM IR?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-faster" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>MLIR runs faster than LLVM IR at runtime.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-multilevel" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>MLIR is extensible and multi-level — one IR can hold both abstraction levels and lower between them.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-nocode" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>MLIR lets you skip writing any compiler code at all.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-translate"
+               data-explanation-right="Right. 'Lower' means translating from a higher abstraction (TOSA, closer to tensor math) toward a lower one (LLVM, closer to hardware), step by step — not deleting or running anything."
+               data-explanation-wrong="Not quite. 'Lower' isn't about deleting or speeding up code — it means translating from a higher level of abstraction down toward the hardware, one step at a time.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario</span>
+                <p>An engineer says "we lower from the TOSA dialect to the LLVM dialect." What does "lower" mean here?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-delete" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Remove the TOSA code to make the file smaller.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-translate" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Translate from a higher abstraction to a lower one, step by step, toward the hardware.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-run" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Execute the program on the GPU immediately.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-reuse"
+               data-explanation-right="That's the strongest answer. The heart of MLIR is the re-implementation/reuse insight: it provides the IR plumbing once and lets you add your own operations via dialects, so teams stop rebuilding the same compiler machinery."
+               data-explanation-wrong="That's not the core problem MLIR targets. MLIR's central pitch is reuse: stop every compiler team from rebuilding the same SSA IR, pass manager, and optimizer — provide that plumbing once, extensible via dialects.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Interview framing</span>
+                <p>An interviewer asks "what problem does MLIR solve?" Which answer is strongest?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-gpu" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>"It makes GPUs run machine-learning models faster."</span>
+              </button>
+              <button class="quiz-option" data-value="opt-reuse" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>"It ends the re-implementation problem — providing reusable compiler plumbing (IR, pass manager, verifier) once, extensible via dialects."</span>
+              </button>
+              <button class="quiz-option" data-value="opt-lang" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>"It's a new programming language for writing AI models."</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <button class="quiz-check-btn" onclick="checkQuiz('quiz-module1')">Check Answers</button>
+          <button class="quiz-reset-btn" onclick="resetQuiz('quiz-module1')">Try Again</button>
+        </div>
+      </section>
+
+      <!-- SCREEN 13: tease next module -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Up next</h2>
+        <div class="callout callout-accent">
+          <div class="callout-icon">🔍</div>
+          <div class="callout-content">
+            <strong class="callout-title">Anatomy of the IR</strong>
+            <p>We keep saying everything is an <em>Operation</em>. Next, we crack one open and look inside — Operations, Regions, Blocks, and Values.</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</section>

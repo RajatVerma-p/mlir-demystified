@@ -1,0 +1,442 @@
+<section class="module" id="module-2">
+  <div class="module-content">
+
+    <!-- ─────────────────────────  HEADER  ───────────────────────── -->
+    <header class="module-header">
+      <span class="module-number">02</span>
+      <h1 class="module-title">Anatomy of the IR — Operations, Regions, Blocks</h1>
+      <p class="module-subtitle">In Module 1 we kept saying "everything in MLIR is an Operation." That sounds almost too simple. Let's open one up — and discover that this single idea is what lets MLIR represent literally anything.</p>
+    </header>
+
+    <!-- ─────────────────────────  SCREEN 1 · THE METAPHOR  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">Russian nesting dolls — but each doll holds several</h2>
+
+      <p>Picture a <span class="term" data-definition="A matryoshka is a set of wooden Russian dolls that nest one inside another — open the big one and a smaller one sits inside.">matryoshka</span> doll. Open it and there's a smaller doll inside — and inside that, smaller still.</p>
+
+      <p>MLIR's structure is exactly this, with one twist: a doll can hold <em>several</em> smaller dolls side by side, not just one. That twist is the whole secret.</p>
+
+      <div class="icon-rows">
+        <div class="icon-row">
+          <div class="icon-circle" style="background: var(--color-actor-1)">🪆</div>
+          <div>
+            <strong>An Operation</strong>
+            <p>is a doll. The big outer shell — like a whole program, a function, or a single add.</p>
+          </div>
+        </div>
+        <div class="icon-row">
+          <div class="icon-circle" style="background: var(--color-actor-2)">📦</div>
+          <div>
+            <strong>Inside it sit Regions</strong>
+            <p>one or more compartments where the smaller dolls live.</p>
+          </div>
+        </div>
+        <div class="icon-row">
+          <div class="icon-circle" style="background: var(--color-actor-3)">🧱</div>
+          <div>
+            <strong>Each Region holds Blocks</strong>
+            <p>a stack of trays, each tray a "straight run" of steps.</p>
+          </div>
+        </div>
+        <div class="icon-row">
+          <div class="icon-circle" style="background: var(--color-actor-5)">🪆</div>
+          <div>
+            <strong>Each Block holds Operations</strong>
+            <p>and those are dolls again — so the nesting goes on forever.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <div class="callout-icon">🔑</div>
+        <div class="callout-content">
+          <strong class="callout-title">The one idea to remember</strong>
+          <p>MLIR has a <strong>uniform, recursive structure</strong>: Operation → Regions → Blocks → Operations. A module, a function, and an add are all just Operations at different nesting depths.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 2 · DISSECT ONE OP  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">Crack open a single Operation</h2>
+
+      <p>Here is one real operation from MLIR's Toy tutorial. It looks like alphabet soup — until you learn its six labeled parts.</p>
+
+      <div class="translation-block animate-in">
+        <div class="translation-code">
+          <span class="translation-label">CODE</span>
+          <pre><code><span class="code-line">%t_tensor = "toy.transpose"(%tensor) {inplace = true} : (tensor&lt;2x3xf64&gt;) -&gt; tensor&lt;3x2xf64&gt; loc("example/file/path":12:1)</span></code></pre>
+        </div>
+        <div class="translation-english">
+          <span class="translation-label">PLAIN ENGLISH</span>
+          <div class="translation-lines">
+            <p class="tl"><code>%t_tensor</code> — the <strong>result</strong>, the value this op produces. The <code>%</code> sigil marks a value; the name is just for humans and is not stored.</p>
+            <p class="tl"><code>"toy.transpose"</code> — the op's <strong>name</strong>, in <code>dialect.opname</code> form: the <code>transpose</code> op from the <code>toy</code> dialect.</p>
+            <p class="tl"><code>(%tensor)</code> — the <strong>operands</strong> (inputs): values produced by other operations.</p>
+            <p class="tl"><code>{inplace = true}</code> — <strong>attributes</strong>: compile-time constant data on the op. Not runtime values — known when compiling.</p>
+            <p class="tl"><code>(tensor&lt;2x3xf64&gt;) -&gt; tensor&lt;3x2xf64&gt;</code> — the <strong>type signature</strong>: input types, then result types after the arrow. A 2×3 tensor becomes 3×2.</p>
+            <p class="tl"><code>loc(...)</code> — the <strong>source location</strong>. Mandatory in MLIR — every op knows where it came from.</p>
+          </div>
+        </div>
+      </div>
+
+      <p>So an <span class="term" data-definition="An operand is an input value to an operation — it was produced by some earlier operation. Like an ingredient handed to a recipe step.">operand</span> goes in, an <span class="term" data-definition="A result is the value an operation produces as output. Other operations can then use it as their operand.">result</span> comes out, and <span class="term" data-definition="Attributes are compile-time constant data attached to an operation (like a flag or a number). Unlike operands, they are known while compiling, not computed at runtime.">attributes</span> ride along as constant settings.</p>
+
+      <div class="callout callout-info">
+        <div class="callout-icon">📍</div>
+        <div class="callout-content">
+          <strong class="callout-title">Interview Question</strong>
+          <p><strong>"Why is a source <code>Location</code> mandatory on every operation in MLIR, unlike LLVM?"</strong></p>
+          <p>In MLIR, location is a core requirement, not droppable metadata. When a transform replaces an op, the new op must still carry a <span class="term" data-definition="A source location records where an operation came from in your original source code — file, line, column. MLIR keeps this on every op so you can always trace it back.">source location</span>, so you can always trace provenance. Dropping it is an explicit choice, never accidental.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 3 · SEVEN THINGS  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">The seven things every Operation has</h2>
+
+      <p>Straight from MLIR's language reference — memorize these seven and you can describe <em>any</em> operation.</p>
+
+      <div class="pattern-cards">
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-1)">
+          <div class="pattern-icon" style="background: var(--color-actor-1)">🏷️</div>
+          <h4 class="pattern-title">1 · Name</h4>
+          <p class="pattern-desc">Like <code>toy.transpose</code> — which dialect, which op.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-2)">
+          <div class="pattern-icon" style="background: var(--color-actor-2)">➡️</div>
+          <h4 class="pattern-title">2 · Operands</h4>
+          <p class="pattern-desc">The <span class="term" data-definition="SSA stands for Static Single Assignment — every value is written exactly once and never changed. This makes the data flow easy to follow.">SSA</span> input values it consumes.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-3)">
+          <div class="pattern-icon" style="background: var(--color-actor-3)">⚙️</div>
+          <h4 class="pattern-title">3 · Attributes</h4>
+          <p class="pattern-desc">Compile-time constants attached to the op.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-4)">
+          <div class="pattern-icon" style="background: var(--color-actor-4)">📐</div>
+          <h4 class="pattern-title">4 · Result types</h4>
+          <p class="pattern-desc">The types of the values it produces.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-5)">
+          <div class="pattern-icon" style="background: var(--color-actor-5)">📍</div>
+          <h4 class="pattern-title">5 · Location</h4>
+          <p class="pattern-desc">Where it came from in your source.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-2)">
+          <div class="pattern-icon" style="background: var(--color-actor-2)">🔀</div>
+          <h4 class="pattern-title">6 · Successors</h4>
+          <p class="pattern-desc">The <span class="term" data-definition="A successor is a block that control flow can jump to next from this operation — used by branch-like operations.">successor</span> blocks it can branch to.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-1)">
+          <div class="pattern-icon" style="background: var(--color-actor-1)">📦</div>
+          <h4 class="pattern-title">7 · Regions</h4>
+          <p class="pattern-desc">Its nested body — where the recursion happens.</p>
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <div class="callout-icon">📍</div>
+        <div class="callout-content">
+          <strong class="callout-title">Interview Question</strong>
+          <p><strong>"What are the seven things every Operation has?"</strong></p>
+          <p>A name, a list of SSA operand values, a list of attributes, a list of result types, a source location, a list of successor blocks, and a list of regions. (The cards above, in order.)</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 4 · REGION vs BLOCK  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">Region vs. Block — what's the difference?</h2>
+
+      <p>People mix these up constantly. The distinction is dead simple once you see them side by side.</p>
+
+      <div class="pattern-cards">
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-2)">
+          <div class="pattern-icon" style="background: var(--color-actor-2)">📦</div>
+          <h4 class="pattern-title">A Region</h4>
+          <p class="pattern-desc">Is <em>just</em> an ordered list of Blocks. It holds nothing else. Regions give an operation its nested body.</p>
+        </div>
+        <div class="pattern-card" style="border-top: 3px solid var(--color-actor-3)">
+          <div class="pattern-icon" style="background: var(--color-actor-3)">🧱</div>
+          <h4 class="pattern-title">A Block</h4>
+          <p class="pattern-desc">Is an ordered list of Operations, plus a list of <span class="term" data-definition="A block argument is a named input to a basic block — control flow that jumps into the block supplies these values. They replace the 'phi nodes' you may have heard of in LLVM.">block arguments</span>. Blocks give that body its <span class="term" data-definition="A basic block is a straight-line run of operations with no branches in the middle — execution enters at the top and leaves at the bottom.">basic-block</span> control-flow structure.</p>
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <div class="callout-icon">📍</div>
+        <div class="callout-content">
+          <strong class="callout-title">Interview Question</strong>
+          <p><strong>"What's the difference between a Region and a Block?"</strong></p>
+          <p>A Region is just an ordered list of Blocks (nothing else). A Block is an ordered list of Operations plus block arguments. Regions give an operation its nested body; Blocks give that body basic-block structure for control flow.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 5 · PROOF IN CODE  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">Three tiny functions that walk any program</h2>
+
+      <p>How do we <em>know</em> the structure nests forever? Because three functions — that just loop over lists — can traverse any MLIR program ever written.</p>
+
+      <div class="translation-block animate-in">
+        <div class="translation-code">
+          <span class="translation-label">CODE</span>
+          <pre><code><span class="code-line">void printRegion(Region &amp;region) {</span>
+<span class="code-line">  for (Block &amp;block : region.getBlocks())</span>
+<span class="code-line">    printBlock(block);</span>
+<span class="code-line">}</span>
+<span class="code-line">void printBlock(Block &amp;block) {</span>
+<span class="code-line">  for (Operation &amp;op : block.getOperations())</span>
+<span class="code-line">    printOperation(&amp;op);   // recurse: an op may contain regions again</span>
+<span class="code-line">}</span></code></pre>
+        </div>
+        <div class="translation-english">
+          <span class="translation-label">PLAIN ENGLISH</span>
+          <div class="translation-lines">
+            <p class="tl">A Region is <em>just</em> a list of Blocks — so visiting a region means looping over its blocks.</p>
+            <p class="tl">A Block is <em>just</em> a list of Operations — so visiting a block means looping over its ops.</p>
+            <p class="tl">And printing an Operation loops back into its Regions — proving the structure <span class="term" data-definition="Recursive means something defined in terms of itself — here, an operation can contain regions that contain operations that contain regions, on and on.">recursively</span> nests forever.</p>
+            <p class="tl">Three tiny functions can walk ANY MLIR program, no matter how complex.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout callout-accent">
+        <div class="callout-icon">💡</div>
+        <div class="callout-content">
+          <strong class="callout-title">The "aha" that makes all of MLIR click</strong>
+          <p>There is no special "Function" data structure. A function is just an Operation that owns a Region. Once this clicks, all of MLIR clicks.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 6 · HERO VISUAL  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">The hierarchy, made visible</h2>
+
+      <p>This is a real MLIR dump showing the nesting. Read it top-down: a module contains a region, which contains a block, which contains operations — and one of those operations opens up <em>two</em> more regions inside it.</p>
+
+      <div class="file-tree" id="ir-nesting-tree">
+        <div class="ft-folder open">
+          <span class="ft-name">builtin.module</span>
+          <span class="ft-desc">Operation — 0 operands, 0 results · the root container</span>
+          <div class="ft-children">
+            <div class="ft-folder open">
+              <span class="ft-name">Region #1</span>
+              <span class="ft-desc">a list of blocks — gives the module its body</span>
+              <div class="ft-children">
+                <div class="ft-folder open">
+                  <span class="ft-name">Block</span>
+                  <span class="ft-desc">0 arguments, 0 successors, 2 operations</span>
+                  <div class="ft-children">
+                    <div class="ft-file">
+                      <span class="ft-name">dialect.op1</span>
+                      <span class="ft-desc">Operation — 0 operands, 4 results (a leaf, no regions)</span>
+                    </div>
+                    <div class="ft-folder open">
+                      <span class="ft-name">dialect.op2</span>
+                      <span class="ft-desc">Operation — 0 operands, 0 results · holds 2 nested regions ⬇</span>
+                      <div class="ft-children">
+                        <div class="ft-folder open">
+                          <span class="ft-name">Region (1 of 2)</span>
+                          <span class="ft-desc">1 block inside</span>
+                          <div class="ft-children">
+                            <div class="ft-folder open">
+                              <span class="ft-name">Block</span>
+                              <span class="ft-desc">1 operation</span>
+                              <div class="ft-children">
+                                <div class="ft-file">
+                                  <span class="ft-name">dialect.innerop1</span>
+                                  <span class="ft-desc">Operation — 2 operands, 0 results · the doll inside the doll</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="ft-folder">
+                          <span class="ft-name">Region (2 of 2)</span>
+                          <span class="ft-desc">the second region op2 owns</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow-steps">
+        <div class="flow-step">
+          <div class="flow-step-num">🪆</div>
+          <p>Operation</p>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step">
+          <div class="flow-step-num">📦</div>
+          <p>Region</p>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step">
+          <div class="flow-step-num">🧱</div>
+          <p>Block</p>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-step">
+          <div class="flow-step-num">🪆</div>
+          <p>Operation</p>
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <div class="callout-icon">📍</div>
+        <div class="callout-content">
+          <strong class="callout-title">Interview Question</strong>
+          <p><strong>"What is <code>builtin.module</code> and why is it usually the top?"</strong></p>
+          <p>The <span class="term" data-definition="ModuleOp (builtin.module) is the standard top-level operation in MLIR — the root container that holds everything else, like the outermost matryoshka doll.">ModuleOp</span> is the root container that holds everything else. The <span class="term" data-definition="The PassManager runs a sequence of compiler passes over the IR. It operates on a top-level operation — almost always the module.">PassManager</span> operates on a top-level operation, almost always a ModuleOp.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 7 · DESCRIBE THE HIERARCHY  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">The answer that wins the interview</h2>
+
+      <p>This is THE most-asked MLIR topic. If you can draw and explain the hierarchy, you've shown you actually understand MLIR.</p>
+
+      <div class="callout callout-info">
+        <div class="callout-icon">📍</div>
+        <div class="callout-content">
+          <strong class="callout-title">Interview Question</strong>
+          <p><strong>"Describe the structural hierarchy of the MLIR IR."</strong></p>
+          <p>Operation → (zero or more) Regions → (each is a list of) Blocks → (each is a list of) Operations. It recurses: operations inside blocks can themselves hold regions. The top level is almost always a ModuleOp.</p>
+        </div>
+      </div>
+
+      <p>One nuance worth knowing: most blocks end with a <span class="term" data-definition="A terminator is the final operation in a block — like a branch or return — that says where control flow goes next. Every block needs one.">terminator</span> that says where control goes next.</p>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 8 · QUIZ  ───────────────────────── -->
+    <div class="screen">
+      <h2 class="screen-heading">Check your understanding</h2>
+
+      <div class="quiz-container" id="quiz-module2">
+
+        <div class="scenario-block">
+          <div class="scenario-context">
+            <span class="scenario-label">Tracing</span>
+            <p>Look back at the hierarchy dump. The operation <code>dialect.op2</code> opens up its nested body. How many regions does <code>dialect.op2</code> contain?</p>
+          </div>
+          <div class="quiz-question-block"
+               data-correct="two"
+               data-explanation-right="Exactly — the dump says 'dialect.op2 ... 2 nested regions'. An operation can own more than one region, which is how it expresses several bodies side by side."
+               data-explanation-wrong="Look again at the line for dialect.op2 in the tree — it explicitly lists how many nested regions it holds. The matryoshka can have several compartments.">
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="zero" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>Zero — it's a leaf operation</span>
+              </button>
+              <button class="quiz-option" data-value="one" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>One</span>
+              </button>
+              <button class="quiz-option" data-value="two" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>Two</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+        </div>
+
+        <div class="scenario-block">
+          <div class="scenario-context">
+            <span class="scenario-label">Interview</span>
+            <p>An interviewer asks you to describe the IR hierarchy. Which ordering, from outermost container to innermost, is correct?</p>
+          </div>
+          <div class="quiz-question-block"
+               data-correct="op-region-block-op"
+               data-explanation-right="Correct. Operation → Region → Block → Operation, and it recurses — the innermost operation can hold regions again."
+               data-explanation-wrong="Not quite. Remember the matryoshka: an Operation holds Regions, a Region holds Blocks, a Block holds Operations.">
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="block-region-op" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>Block → Region → Operation</span>
+              </button>
+              <button class="quiz-option" data-value="op-region-block-op" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>Operation → Region → Block → Operation</span>
+              </button>
+              <button class="quiz-option" data-value="region-op-block" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>Region → Operation → Block</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+        </div>
+
+        <div class="scenario-block">
+          <div class="scenario-context">
+            <span class="scenario-label">Debugging</span>
+            <p>An MLIR dump won't verify because a function body has no operations at all. Which level of the hierarchy is empty?</p>
+          </div>
+          <div class="quiz-question-block"
+               data-correct="block"
+               data-explanation-right="Right. A Block holds the list of Operations — a function body with no ops means a Block with no operations (and so no terminator), which fails verification."
+               data-explanation-wrong="Think about which level actually holds the list of Operations. A Region holds Blocks; the Operations themselves live inside a Block.">
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="region" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>A Region with no blocks</span>
+              </button>
+              <button class="quiz-option" data-value="block" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>A Block with no operations</span>
+              </button>
+              <button class="quiz-option" data-value="module" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>The ModuleOp itself is missing</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+        </div>
+
+        <div class="scenario-block">
+          <div class="scenario-context">
+            <span class="scenario-label">Architecture</span>
+            <p>A teammate insists MLIR must have a dedicated "Function class" separate from regular operations, because functions are special. How do you respond?</p>
+          </div>
+          <div class="quiz-question-block"
+               data-correct="just-an-op"
+               data-explanation-right="Exactly. There's no special Function data structure — a function is just an Operation that owns a Region holding its body. That uniformity is MLIR's core design win."
+               data-explanation-wrong="Remember the aha moment: MLIR's whole power comes from NOT having special-case structures. A function is an Operation like any other — it just owns a Region.">
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="yes-special" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>Agree — functions need their own class for safety</span>
+              </button>
+              <button class="quiz-option" data-value="just-an-op" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>No — a function is just an Operation that owns a Region</span>
+              </button>
+              <button class="quiz-option" data-value="block-class" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div><span>No — functions are actually a kind of Block</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+        </div>
+
+        <button class="quiz-check-btn" onclick="checkQuiz('quiz-module2')">Check Answers</button>
+        <button class="quiz-reset-btn" onclick="resetQuiz('quiz-module2')">Try Again</button>
+      </div>
+    </div>
+
+    <!-- ─────────────────────────  SCREEN 9 · BRIDGE  ───────────────────────── -->
+    <div class="screen">
+      <div class="callout callout-accent">
+        <div class="callout-icon">➡️</div>
+        <div class="callout-content">
+          <strong class="callout-title">Next: Dialects &amp; TableGen</strong>
+          <p>We've been reading <code>toy.transpose</code> and <code>memref.dim</code>. Where do those come from? Someone <em>defined</em> them — in a dialect. That's next.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>

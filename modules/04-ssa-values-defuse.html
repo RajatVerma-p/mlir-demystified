@@ -1,0 +1,449 @@
+<section class="module" id="module-4">
+  <div class="module-content">
+
+    <header class="module-header animate-in">
+      <span class="module-number">04</span>
+      <h1 class="module-title">SSA, Values &amp; Def-Use Chains — Following the Wires</h1>
+      <p class="module-subtitle">One rule — every value is written exactly once — is why a compiler can reason about your code at all.</p>
+    </header>
+
+    <div class="module-body">
+
+      <!-- ============ SCREEN 1: HOOK ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">That <code>%</code> in front of everything</h2>
+        <p>Every value you have met so far wore a <code>%</code> — <code>%A</code>, <code>%n</code>, <code>%t_tensor</code>. Here is the rule that runs the whole show: each one is assigned <strong>exactly once</strong>. Never reassigned.</p>
+        <p>That single rule is called
+          <span class="term" data-definition="SSA = Static Single Assignment. A rule where every value is given a name exactly once and never overwritten. It makes 'where did this come from?' always have one clear answer.">SSA</span>,
+          and it is the reason compilers can analyze your program at all.</p>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">🥚</div>
+          <div class="callout-content">
+            <strong class="callout-title">The metaphor: write-once stickers in a kitchen</strong>
+            <p>Crack an egg into a bowl and it gets a permanent label — <code>egg-mix-1</code>. You can never reuse or overwrite that label. Whisk it? You get a <em>new</em> bowl with a <em>new</em> label, <code>egg-mix-2</code>. Anyone holding <code>egg-mix-1</code> can be traced back to the exact moment it was made.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 2: WHAT A VALUE IS ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">A value comes from exactly one place</h2>
+        <p>In MLIR a
+          <span class="term" data-definition="A value is a single piece of data flowing through the program, written with a % name like %A. It is produced once and then fed into other operations.">value</span>
+          is produced by <em>one</em> thing, and there are only two possibilities — nothing else can make a value.</p>
+
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-2)">⚙️</div>
+            <div>
+              <strong>The result of exactly one Operation</strong>
+              <p>An op runs and hands back a value — its
+                <span class="term" data-definition="A result is the output value an operation produces. An op can produce zero, one, or several results.">result</span>.
+                That op is the value's one and only definition.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-4)">🚪</div>
+            <div>
+              <strong>A Block argument</strong>
+              <p>A value handed <em>into</em> a
+                <span class="term" data-definition="A block argument is a value passed into a block of code when control jumps to it — like a function parameter for a chunk of code. Nothing computes it inside the block.">block argument</span>
+                from outside — like a parameter. No operation computed it.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "In MLIR, what are the only two things a Value can be?"</strong>
+            <p><strong>Model answer:</strong> Either (a) the result of exactly one Operation, or (b) a block argument. Nothing else produces a value.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 3: SSA INTERVIEW Q + LANGREF QUOTE ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Why "assigned exactly once" is a superpower</h2>
+        <p>Because a value has one definition, the question "which assignment am I looking at?" never even comes up. There is only ever one answer.</p>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is SSA and why do compilers use it?"</strong>
+            <p><strong>Model answer:</strong> Static Single Assignment — every value is assigned exactly once. This makes def-use relationships explicit and unambiguous: there is exactly one definition per value, so analyses like
+              <span class="term" data-definition="Liveness analysis figures out, at each point in the program, which values are still going to be used later. It tells the compiler what it can safely throw away.">liveness</span>,
+              constant propagation, and
+              <span class="term" data-definition="Dead-code elimination (DCE) removes computations whose results nobody uses. If a value has zero users, the op that made it can be deleted.">dead-code elimination</span>
+              become simple and precise.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">📜</div>
+          <div class="callout-content">
+            <strong class="callout-title">Straight from the MLIR spec (LangRef.md)</strong>
+            <p>&ldquo;Each Value is either a <code>BlockArgument</code> or the result of exactly one <code>Operation</code>.&rdquo;</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 4: DEF-USE CHAIN CONCEPT ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Two links: who made it, who uses it</h2>
+        <p>Every value has a backward link to the one thing that <em>made</em> it, and a forward link to everyone who <em>uses</em> it. Those two links together are the
+          <span class="term" data-definition="A def-use chain is the wiring between a value's single definition and every place that uses it. Following it answers 'where did this come from?' and 'who depends on this?'.">def-use chain</span>.</p>
+
+        <div class="flow-steps">
+          <div class="flow-step">
+            <div class="flow-step-num">⬅️</div>
+            <p><strong>Def (backward)</strong><br>value → the one op that produced it</p>
+          </div>
+          <div class="flow-arrow">↔</div>
+          <div class="flow-step">
+            <div class="flow-step-num">%</div>
+            <p><strong>The Value</strong><br>your <code>%A</code></p>
+          </div>
+          <div class="flow-arrow">↔</div>
+          <div class="flow-step">
+            <div class="flow-step-num">➡️</div>
+            <p><strong>Use (forward)</strong><br>value → every op that consumes it as an
+              <span class="term" data-definition="An operand is an input to an operation — a value the op reads in to do its work. The same value can be an operand of many ops.">operand</span></p>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is a def-use chain?"</strong>
+            <p><strong>Model answer:</strong> The linkage between a value's single <em>definition</em> and all its <em>uses</em> (the operands that reference it). MLIR maintains it as a doubly-linked
+              <span class="term" data-definition="A linked list is a chain of items where each one points to the next (and here, the previous too). You can add or remove an item by repointing its neighbors, without reshuffling everything.">list</span>
+              of uses — which is what makes repointing all the users cheap.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 5: CODE↔ENGLISH A — DEF / BACKWARD ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Walking the backward link (the def side)</h2>
+        <p>Here is real MLIR tutorial code. For each input to an op, it asks the value: "who made you?" If nobody did, SSA guarantees it must be a block argument.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — UnderstandingTheIRStructure.md</span>
+            <pre><code><span class="code-line"><span class="code-keyword">for</span> (Value operand : op-&gt;<span class="code-function">getOperands</span>()) {</span>
+<span class="code-line">  <span class="code-keyword">if</span> (Operation *producer = operand.<span class="code-function">getDefiningOp</span>()) {</span>
+<span class="code-line">    llvm::outs() &lt;&lt; <span class="code-string">"  - Operand produced by operation '"</span></span>
+<span class="code-line">                 &lt;&lt; producer-&gt;<span class="code-function">getName</span>() &lt;&lt; <span class="code-string">"'\n"</span>;</span>
+<span class="code-line">  } <span class="code-keyword">else</span> {</span>
+<span class="code-line">    <span class="code-comment">// No defining op =&gt; the Value is necessarily a Block argument.</span></span>
+<span class="code-line">    <span class="code-keyword">auto</span> blockArg = <span class="code-function">cast</span>&lt;BlockArgument&gt;(operand);</span>
+<span class="code-line">    llvm::outs() &lt;&lt; <span class="code-string">"  - Operand produced by Block argument, number "</span></span>
+<span class="code-line">                 &lt;&lt; blockArg.<span class="code-function">getArgNumber</span>() &lt;&lt; <span class="code-string">"\n"</span>;</span>
+<span class="code-line">  }</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Loop over each input to this operation.</p>
+              <p class="tl">Ask the value: "which operation produced you?" This is the <em>backward</em> link in the def-use chain.</p>
+              <p class="tl">If an op did make it, print that op's name.</p>
+              <p class="tl">Otherwise — nothing produced it.</p>
+              <p class="tl">By the rules of SSA it <em>must</em> be a block argument: the other (and only other) source of a value.</p>
+              <p class="tl">Print which argument slot it came in through.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 6: CODE↔ENGLISH B — USE / FORWARD ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Walking the forward link (the use side)</h2>
+        <p>Now the other direction: take what an op produces and list everyone who consumes it. The very first check — "does anyone use this?" — is the seed of dead-code elimination.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — UnderstandingTheIRStructure.md</span>
+            <pre><code><span class="code-line"><span class="code-keyword">for</span> (<span class="code-keyword">auto</span> indexedResult : llvm::<span class="code-function">enumerate</span>(op-&gt;<span class="code-function">getResults</span>())) {</span>
+<span class="code-line">  Value result = indexedResult.<span class="code-function">value</span>();</span>
+<span class="code-line">  <span class="code-keyword">if</span> (result.<span class="code-function">use_empty</span>()) {</span>
+<span class="code-line">    llvm::outs() &lt;&lt; <span class="code-string">" has no uses\n"</span>;</span>
+<span class="code-line">    <span class="code-keyword">continue</span>;</span>
+<span class="code-line">  }</span>
+<span class="code-line">  <span class="code-keyword">for</span> (Operation *userOp : result.<span class="code-function">getUsers</span>())</span>
+<span class="code-line">    llvm::outs() &lt;&lt; <span class="code-string">"    - "</span> &lt;&lt; userOp-&gt;<span class="code-function">getName</span>() &lt;&lt; <span class="code-string">"\n"</span>;</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Loop over the values this operation produces.</p>
+              <p class="tl">Grab one of those result values.</p>
+              <p class="tl">Does anyone use this value? If not, it might be dead code — a prime target for elimination.</p>
+              <p class="tl">Say so, and move on to the next result.</p>
+              <p class="tl">Otherwise, list every operation that consumes this value. This is the <em>forward</em> link in the def-use chain.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 7: HERO — #def-use-chain GROUP CHAT ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Meet the values in <code>#def-use-chain</code></h2>
+        <p>Drop into the group chat where values introduce themselves. Watch one rule play out: every value names its single source — and notice who the
+          <span class="term" data-definition="A pass is a self-contained transformation that walks the IR and changes it — e.g. removing dead ops or folding constants. Passes run one after another.">pass</span>
+          comes for at the end.</p>
+
+        <div class="chat-window" id="chat-defuse">
+          <div class="chat-messages">
+
+            <div class="chat-message" data-msg="0" data-sender="value-a" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-2)">%A</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-2)">%A (a tensor)</span>
+                <p>Hi all. I was created by <code>memref.alloc</code> — that is my one and only definition. Trace me back any time, the answer never changes.</p>
+              </div>
+            </div>
+
+            <div class="chat-message" data-msg="1" data-sender="value-n" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-4)">%n</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-4)">%n (a block argument)</span>
+                <p>Different story for me — nobody computed me. I am a block argument, handed in from outside. Ask me for a defining op and you get nothing.</p>
+              </div>
+            </div>
+
+            <div class="chat-message" data-msg="2" data-sender="mulf" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-1)">×</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-1)">mulf op</span>
+                <p>I use both of you. <code>%A</code> and <code>%n</code> are my operands — so I show up on each of your forward links, your list of users.</p>
+              </div>
+            </div>
+
+            <div class="chat-message" data-msg="3" data-sender="tmp" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-3)">%t</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-3)">%tmp</span>
+                <p>Um... is anyone using me? Hello? My user list is empty...</p>
+              </div>
+            </div>
+
+            <div class="chat-message" data-msg="4" data-sender="dce" style="display:none">
+              <div class="chat-avatar" style="background: var(--color-actor-5)">🧹</div>
+              <div class="chat-bubble">
+                <span class="chat-sender" style="color: var(--color-actor-5)">DCE Pass</span>
+                <p><code>%tmp</code>, nobody is using you — <code>use_empty()</code> returned true. 🪦 Eliminating. The program produces the exact same result without you.</p>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="chat-typing" id="chat-defuse-typing" style="display:none">
+            <div class="chat-avatar" id="chat-defuse-typing-avatar">?</div>
+            <div class="chat-typing-dots">
+              <span class="typing-dot"></span>
+              <span class="typing-dot"></span>
+              <span class="typing-dot"></span>
+            </div>
+          </div>
+
+          <div class="chat-controls">
+            <button class="btn chat-next-btn">Next Message</button>
+            <button class="btn chat-all-btn">Play All</button>
+            <button class="btn chat-reset-btn">Replay</button>
+            <span class="chat-progress"></span>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "Why does SSA make dead-code elimination easy?"</strong>
+            <p><strong>Model answer:</strong> Because each value carries its full list of users. One call to <code>use_empty()</code> instantly tells you whether anything consumes a value — if nothing does, the op that made it is safe to delete. No guessing, no whole-program search.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 8: BLOCK ARGS = PHI ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">No phi nodes — just block arguments</h2>
+        <p>When two paths through a program merge, the merge point needs to pick "which value won?" Older compilers solve this with a confusing construct called a
+          <span class="term" data-definition="A phi node is a special instruction in classic SSA that picks a value based on which path the program took to reach a merge point. MLIR avoids it entirely.">phi node</span>.
+          MLIR does it differently.</p>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">💡</div>
+          <div class="callout-content">
+            <strong class="callout-title">Aha — MLIR has no phi nodes</strong>
+            <p>Where LLVM merges control flow with phis, MLIR passes <strong>block arguments</strong> instead. Each predecessor block <em>passes</em> the value it wants as an argument when it branches in. Same power, far less confusion.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "How does MLIR represent merge points without phi nodes?"</strong>
+            <p><strong>Model answer:</strong> Instead of LLVM-style phi nodes, MLIR uses block arguments. Predecessor blocks pass values as arguments when they branch to a successor block — semantically equivalent to phi, but cleaner.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 9: DOMINANCE + RAUW ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Scope, dominance, and the cheap rename</h2>
+        <p>A value name is only visible inside the
+          <span class="term" data-definition="Scope is the region of code where a name is visible and usable. Outside its scope, the name does not exist.">scope</span>
+          where it is defined, following SSA
+          <span class="term" data-definition="Dominance means a value's definition must come before (and on every path to) each place it is used. If a use can be reached without passing the definition, it is illegal.">dominance</span>:
+          a definition must dominate <em>all</em> its uses. Break that and the verifier rejects your IR.</p>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What does RAUW mean and why is it cheap in MLIR?"</strong>
+            <p><strong>Model answer:</strong>
+              <span class="term" data-definition="RAUW = Replace All Uses With. Point every user of value X at value Y instead, in one sweep. A core building block of optimizations.">RAUW</span>
+              — Replace All Uses With. You point every user of value X at value Y instead. It is cheap because uses are kept in a linked list, so you just walk the list and repoint each one — no scanning the whole program.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 10: QUIZ ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Check your understanding</h2>
+        <p>No definitions to recite — these are the situations a real engineer reasons through.</p>
+
+        <div class="quiz-container" id="quiz-module4">
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Exactly. SSA dominance requires a definition to dominate every use. If a value is referenced where its definition is not visible — out of scope, or on a path the definition does not reach — the verifier rejects it with that error."
+               data-explanation-wrong="Not quite. This is not about the value being the wrong type or unregistered. The phrase 'used but not defined in this region' points at the SSA scoping rule: a definition must dominate all its uses.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Debugging</span>
+                <p>A pass crashes saying a value is "used but not defined in this region." Which SSA rule was violated?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>The value was assigned twice, breaking single-assignment.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Dominance / scope — the value is used where its single definition is not visible.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>The op producing it was unregistered, so it has no verifier.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-c"
+               data-explanation-right="Right. SSA gives a value exactly two possible sources: an operation's result, or a block argument. If getDefiningOp() returns nothing, by elimination it must be a block argument."
+               data-explanation-wrong="Reconsider the two-source rule. A value is either an op's result or a block argument — there is no third option. No defining op means it came in as a block argument.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Concept</span>
+                <p>You ask a value for its defining op and get nothing back. In MLIR, that value must be ___</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>A constant baked in at compile time.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>An error — every value has a defining op.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>A block argument — the only other source of a value.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-a"
+               data-explanation-right="Spot on. Because each value carries its list of users, use_empty() answers 'is anyone consuming this?' in one step. Zero users means the op is dead and safe to delete — no whole-program search needed."
+               data-explanation-wrong="Not the strongest reason. SSA does not make code run faster directly; it makes the question 'does anyone use this value?' instantly answerable via use_empty(), which is exactly what DCE needs.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Interview framing</span>
+                <p>An interviewer asks why SSA makes dead-code elimination easy. What is the crisp answer?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Each value tracks its users, so <code>use_empty()</code> instantly tells you nothing consumes it.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>SSA makes every operation run faster, so dead code disappears on its own.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>SSA forbids writing dead code in the first place.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Exactly — that is RAUW (Replace All Uses With). You repoint every user of the old value at the better one. It is cheap because uses live in a linked list you can walk and rewire directly."
+               data-explanation-wrong="Not quite. Renaming or recompiling is not the term. Pointing every user of a value at a replacement is called RAUW — Replace All Uses With.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Decision</span>
+                <p>You found a better value and want every consumer of the old result to use the new one instead. What is this operation called?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Re-verification — the verifier swaps the values for you.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>RAUW — Replace All Uses With.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Recompilation — you must rebuild the whole module.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <button class="quiz-check-btn" onclick="checkQuiz('quiz-module4')">Check Answers</button>
+          <button class="quiz-reset-btn" onclick="resetQuiz('quiz-module4')">Try Again</button>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 11: BRIDGE TO NEXT MODULE ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Next: use the wires to rewrite the program</h2>
+        <p>You can now follow the wires from value to value. Pattern matching walks exactly these def-use chains to find op sequences and replace them.</p>
+        <div class="callout callout-info">
+          <div class="callout-icon">🔁</div>
+          <div class="callout-content">
+            <strong class="callout-title">Coming up — Pattern Rewriting &amp; Canonicalization</strong>
+            <p>Watch what happens when we use these chains to <em>rewrite</em> code — turning <code>transpose(transpose(x))</code> back into plain <code>x</code>.</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</section>

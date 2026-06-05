@@ -1,0 +1,485 @@
+<section class="module" id="module-5" style="background: var(--color-bg-warm)">
+  <div class="module-content">
+
+    <header class="module-header animate-in">
+      <span class="module-number">05</span>
+      <h1 class="module-title">Pattern Rewriting &amp; Canonicalization — Teaching the Compiler New Tricks</h1>
+      <p class="module-subtitle">How MLIR spots a wasteful shape of code and silently rewrites it into the cheaper equivalent — and how you teach it to, in about 15 lines.</p>
+    </header>
+
+    <div class="module-body">
+
+      <!-- ============ SCREEN 1: HOOK ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Transpose it twice — you're back where you started</h2>
+        <p>If you flip a matrix on its side and then flip it again, the two flips cancel — you have the original back. A human sees that instantly.</p>
+        <p><strong>Can the compiler? Yes — and you can <em>teach</em> it to.</strong></p>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">✍️</div>
+          <div class="callout-content">
+            <strong class="callout-title">The metaphor: grammar-aware autocorrect</strong>
+            <p>Your phone sees "teh" and silently fixes it to "the" — it matches a <em>pattern</em> and swaps in a better one, over and over, until nothing's left to fix. MLIR does the same to code: spot a wasteful shape, rewrite it cheaper, repeat until the program stops changing.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 2: THE BIG IDEA — MATCH → REPLACE ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Optimization = match a shape, replace it with a cheaper one</h2>
+        <p>Almost all optimization in MLIR boils down to one loop: find a sub-shape of operations, swap it for an equivalent that costs less, and repeat.</p>
+
+        <div class="flow-steps">
+          <div class="flow-step">
+            <div class="flow-step-num">1</div>
+            <p><strong>Match</strong><br>Spot a wasteful shape in the program</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">2</div>
+            <p><strong>Replace</strong><br>Swap it for the cheaper equivalent</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">3</div>
+            <p><strong>Repeat</strong><br>Keep going until nothing changes</p>
+          </div>
+        </div>
+
+        <p>The rule you write is a
+          <span class="term" data-definition="A rewrite pattern is a single rule that says 'if you see this shape of operations, replace it with that shape.' It is the basic unit of optimization in MLIR.">rewrite pattern</span>.
+          The act of finding the shape is
+          <span class="term" data-definition="Pattern matching means scanning the program for a specific arrangement of operations — like find-and-replace, but matching the SHAPE of code rather than literal text.">pattern matching</span>.</p>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "How does optimization work in MLIR at a high level?"</strong>
+            <p><strong>Model answer:</strong> Primarily via the pattern rewriter — match a sub-graph of operations and replace it with a cheaper equivalent. Patterns are applied by passes (notably the Canonicalizer) <span class="term" data-definition="Greedy means it grabs every match it can find right now, without planning ahead for a globally optimal order — it just keeps applying any rule that fits.">greedily</span> and iteratively until a <span class="term" data-definition="A fixed point is the moment when running the rules again changes nothing — the program has stabilized, so the rewriter stops.">fixed point</span>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 3: THE HERO TRANSLATION — C++ PATTERN ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The hero: kill <code>transpose(transpose(x))</code> in ~15 lines</h2>
+        <p>Here is the actual rule from MLIR's Toy tutorial. Read the left, then the plain English on the right — this is the centerpiece of the whole module.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — C++</span>
+            <pre><code><span class="code-line"><span class="code-comment">/// Fold transpose(transpose(x)) -&gt; x</span></span>
+<span class="code-line"><span class="code-keyword">struct</span> <span class="code-function">SimplifyRedundantTranspose</span> : <span class="code-keyword">public</span> mlir::OpRewritePattern&lt;TransposeOp&gt; {</span>
+<span class="code-line">  <span class="code-function">SimplifyRedundantTranspose</span>(mlir::MLIRContext *context)</span>
+<span class="code-line">      : OpRewritePattern&lt;TransposeOp&gt;(context, <span class="code-comment">/*benefit=*/</span><span class="code-number">1</span>) {}</span>
+<span class="code-line"></span>
+<span class="code-line">  llvm::LogicalResult</span>
+<span class="code-line">  <span class="code-function">matchAndRewrite</span>(TransposeOp op,</span>
+<span class="code-line">                  mlir::PatternRewriter &amp;rewriter) <span class="code-keyword">const</span> <span class="code-keyword">override</span> {</span>
+<span class="code-line">    <span class="code-comment">// Look through the input of the current transpose.</span></span>
+<span class="code-line">    mlir::Value transposeInput = op.<span class="code-function">getOperand</span>();</span>
+<span class="code-line">    TransposeOp transposeInputOp = transposeInput.<span class="code-function">getDefiningOp</span>&lt;TransposeOp&gt;();</span>
+<span class="code-line">    <span class="code-comment">// Input defined by another transpose? If not, no match.</span></span>
+<span class="code-line">    <span class="code-keyword">if</span> (!transposeInputOp)</span>
+<span class="code-line">      <span class="code-keyword">return</span> <span class="code-function">failure</span>();</span>
+<span class="code-line">    <span class="code-comment">// Otherwise, we have a redundant transpose. Use the rewriter.</span></span>
+<span class="code-line">    rewriter.<span class="code-function">replaceOp</span>(op, {transposeInputOp.<span class="code-function">getOperand</span>()});</span>
+<span class="code-line">    <span class="code-keyword">return</span> <span class="code-function">success</span>();</span>
+<span class="code-line">  }</span>
+<span class="code-line">};</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Define a rewrite rule that triggers on every <code>toy.transpose</code> operation.</p>
+              <p class="tl">Priority <strong>1</strong>. If multiple patterns could apply, higher <span class="term" data-definition="Benefit is a priority number on a pattern. The framework tries higher-benefit (more profitable) patterns first when several could match the same op.">benefit</span> wins — this is how the framework decides what to try first.</p>
+              <p class="tl">The framework hands you a candidate op and a <code>rewriter</code>. Your job: decide if it matches, and if so, rewrite it. <strong>NEVER edit the IR directly</strong> — always go through <code>rewriter</code>.</p>
+              <p class="tl">Walk <em>backward</em> along the def-use chain (Module 4!): is this transpose's input <em>itself</em> produced by a transpose?</p>
+              <p class="tl">If the input wasn't a transpose, this pattern doesn't apply — report no match.</p>
+              <p class="tl">It IS transpose-of-transpose. Replace the whole thing with the <em>original</em> input — the two transposes cancel. Report success.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">💡</div>
+          <div class="callout-content">
+            <strong class="callout-title">Aha — optimizations are just smart walks over def-use chains</strong>
+            <p>Notice the pattern walked <em>backward</em> up the
+              <span class="term" data-definition="A def-use chain links the op that DEFINES a value to every op that USES it. Walking it backward means asking 'who produced this input?' — covered in Module 4.">def-use chain</span>
+              to find the inner transpose — that's exactly the wiring from Module 4. The whole engine of optimization is just clever traversals of who-feeds-whom.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 4: THE rewriter OBJECT ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Why go through <code>rewriter</code> instead of editing directly?</h2>
+        <p>Think of an air traffic controller: every plane must call in before moving. Bypass the tower and two jets collide. The
+          <span class="term" data-definition="The PatternRewriter is an object MLIR hands your pattern. All IR changes (replace, erase, create) must go through it so the driver can track what changed.">PatternRewriter</span>
+          is that tower for IR changes.</p>
+
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-2)">📋</div>
+            <div>
+              <strong>It tracks every change</strong>
+              <p>When you call <code>replaceOp</code> or <code>eraseOp</code>, the driver records what moved so it can re-run patterns on the affected ops.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-3)">🔁</div>
+            <div>
+              <strong>It keeps the loop honest</strong>
+              <p>Bypass it and mutate the IR by hand, and the driver's bookkeeping goes stale — analyses break, or the loop spins forever.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What does the PatternRewriter give you, and why not mutate the IR directly?"</strong>
+            <p><strong>Model answer:</strong> The <code>rewriter</code> object orchestrates all IR changes (<code>replaceOp</code>, <code>eraseOp</code>, <code>create</code>) so the driver can track what changed, re-run patterns on affected ops, and keep analyses consistent. Bypassing it corrupts the driver's bookkeeping.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 5: REGISTERING THE PATTERN ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Hooking it up so the Canonicalizer runs it</h2>
+        <p>Writing the rule isn't enough — you have to hand it to the framework. This one method registers it on the op.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — C++</span>
+            <pre><code><span class="code-line"><span class="code-keyword">void</span> TransposeOp::<span class="code-function">getCanonicalizationPatterns</span>(</span>
+<span class="code-line">    RewritePatternSet &amp;results, MLIRContext *context) {</span>
+<span class="code-line">  results.<span class="code-function">add</span>&lt;SimplifyRedundantTranspose&gt;(context);</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">When MLIR asks <code>toy.transpose</code> "what cleanup rules do you have?", this is the answer.</p>
+              <p class="tl">Drop our pattern into the set the framework will run.</p>
+              <p class="tl">Combined with <code>hasCanonicalizer = 1</code> in the op's ODS definition, this is what makes the
+                <span class="term" data-definition="The Canonicalizer is a built-in MLIR pass that runs every op's registered cleanup patterns greedily until the IR stops changing.">Canonicalizer</span>
+                pass actually apply it.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is canonicalization?"</strong>
+            <p><strong>Model answer:</strong>
+              <span class="term" data-definition="Canonicalization is rewriting code into one standard, simplified form, so that later optimization passes have fewer variations to handle.">Canonicalization</span>
+              is rewriting IR into a standard, simplified ("canonical") form using always-available patterns, so later passes see fewer variations to handle. Ops opt in via <code>hasCanonicalizer = 1</code> and register their patterns.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 6: SIDE-BY-SIDE — C++ vs DRR ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Two ways to write the same rule</h2>
+        <p>The same "fold a redundant op" idea — once the long way (full C++), once the short way (one declarative line). Same destination, different effort.</p>
+
+        <div class="pattern-cards" style="grid-template-columns: 1fr 1fr;">
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-1)">
+            <div class="pattern-icon" style="background: var(--color-actor-1)">🔧</div>
+            <h4 class="pattern-title">Imperative (C++)</h4>
+            <div class="translation-code" style="border-radius: var(--radius-sm); margin-top: var(--space-3); padding: var(--space-4);">
+              <pre><code><span class="code-line"><span class="code-keyword">struct</span> <span class="code-function">SimplifyRedundantTranspose</span></span>
+<span class="code-line">    : OpRewritePattern&lt;TransposeOp&gt; {</span>
+<span class="code-line">  ... <span class="code-comment">// ~15 lines:</span></span>
+<span class="code-line">  <span class="code-comment">// getOperand, getDefiningOp,</span></span>
+<span class="code-line">  <span class="code-comment">// check match, replaceOp ...</span></span>
+<span class="code-line">};</span></code></pre>
+            </div>
+            <p class="pattern-desc">Full power.
+              <span class="term" data-definition="Imperative means you write every step yourself: do this, then this, then this. You control the exact procedure.">Imperative</span>
+              — you write each step. Needed when the rule requires real logic.</p>
+          </div>
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-2)">
+            <div class="pattern-icon" style="background: var(--color-actor-2)">✨</div>
+            <h4 class="pattern-title">Declarative (DRR)</h4>
+            <div class="translation-code" style="border-radius: var(--radius-sm); margin-top: var(--space-3); padding: var(--space-4);">
+              <pre><code><span class="code-line"><span class="code-comment">// Reshape(Reshape(x)) = Reshape(x)</span></span>
+<span class="code-line"><span class="code-keyword">def</span> ReshapeReshapeOptPattern : Pat&lt;</span>
+<span class="code-line">    (ReshapeOp(ReshapeOp $arg)),</span>
+<span class="code-line">    (ReshapeOp $arg)&gt;;</span></code></pre>
+            </div>
+            <p class="pattern-desc">One line.
+              <span class="term" data-definition="Declarative means you state WHAT you want, not the step-by-step how. A tool generates the procedure for you.">Declarative</span>
+              — you state match and replace, TableGen writes the C++. Great for simple tree rewrites.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">⚖️</div>
+          <div class="callout-content">
+            <strong class="callout-title">The tradeoff in one line</strong>
+            <p>Use
+              <span class="term" data-definition="DRR (Declarative Rewrite Rules) is an MLIR feature where you write Pat<(match), (replace)> in TableGen and the C++ pattern is generated for you. Best for simple structural rewrites.">DRR</span>
+              for simple structural rewrites; reach for C++ when you need real logic the declarative form can't express.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 7: DRR TRANSLATION ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The declarative one-liner, decoded</h2>
+        <p>Here is the full DRR rule on its own. No C++ at all — TableGen generates the pattern from this single line.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — TableGen (DRR)</span>
+            <pre><code><span class="code-line"><span class="code-comment">// Reshape(Reshape(x)) = Reshape(x)</span></span>
+<span class="code-line"><span class="code-keyword">def</span> ReshapeReshapeOptPattern : Pat&lt;(ReshapeOp(ReshapeOp $arg)),</span>
+<span class="code-line">                                   (ReshapeOp $arg)&gt;;</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl"><code>Pat&lt;(match), (replace)&gt;</code> — the whole shape of a declarative rule.</p>
+              <p class="tl"><strong>Match:</strong> a reshape whose input is <em>itself</em> a reshape.</p>
+              <p class="tl"><strong>Replace:</strong> with a single reshape of the original argument. The middle one was redundant.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "Two ways to write rewrite patterns — what are they and when use each?"</strong>
+            <p><strong>Model answer:</strong> (1) <strong>Imperative C++</strong> via <code>OpRewritePattern&lt;T&gt;::matchAndRewrite</code> — full power, needed for complex logic. (2) <strong>Declarative DRR</strong> via TableGen <code>Pat&lt;(...), (...)&gt;</code> — concise for tree-shaped match/replace, but requires ops defined in ODS. Use DRR for simple structural rewrites, C++ when you need real logic (or a
+              <span class="term" data-definition="NativeCodeCall is a DRR escape hatch that lets a declarative rule call a small piece of hand-written C++ for the part TableGen can't express.">NativeCodeCall</span>).</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 8: BEFORE/AFTER HERO VISUAL ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The payoff: watch three reshapes collapse into one constant</h2>
+        <p>Here's the same program before and after the Canonicalizer runs. This is the find-and-replace loop reaching its fixed point.</p>
+
+        <div class="ba-panels" style="display:grid; grid-template-columns: 1fr auto 1fr; gap: var(--space-4); align-items: center;">
+          <div class="translation-code" style="border-radius: var(--radius-md);">
+            <span class="translation-label">BEFORE</span>
+            <pre><code><span class="code-line">%0 = <span class="code-function">toy.constant</span> dense&lt;...&gt; : tensor&lt;<span class="code-number">2</span>xf64&gt;</span>
+<span class="code-line">%1 = <span class="code-function">toy.reshape</span>(%0 : tensor&lt;<span class="code-number">2</span>xf64&gt;) to tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;</span>
+<span class="code-line">%2 = <span class="code-function">toy.reshape</span>(%1 : tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;) to tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;</span>
+<span class="code-line">%3 = <span class="code-function">toy.reshape</span>(%2 : tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;) to tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;</span>
+<span class="code-line"><span class="code-function">toy.print</span> %3 : tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;</span></code></pre>
+          </div>
+
+          <div style="text-align:center;">
+            <div class="flow-arrow" style="font-size: var(--text-3xl); color: var(--color-accent);">→</div>
+            <div style="font-family: var(--font-mono); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-accent); margin-top: var(--space-2);">Canonicalizer<br>pass</div>
+          </div>
+
+          <div class="translation-code" style="border-radius: var(--radius-md);">
+            <span class="translation-label">AFTER (-opt)</span>
+            <pre><code><span class="code-line">%0 = <span class="code-function">toy.constant</span> dense&lt;[[<span class="code-number">1.0</span>], [<span class="code-number">2.0</span>]]&gt; : tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;</span>
+<span class="code-line"><span class="code-function">toy.print</span> %0 : tensor&lt;<span class="code-number">2</span>x<span class="code-number">1</span>xf64&gt;</span></code></pre>
+          </div>
+        </div>
+
+        <p>Three redundant reshapes and a constant — collapsed into a single pre-shaped constant. The rewriter even
+          <span class="term" data-definition="To fold is to compute a result at compile time when all inputs are already known constants — so no work happens at runtime.">folded</span>
+          the reshape into the constant. That's canonicalization doing its job.</p>
+      </section>
+
+      <!-- ============ SCREEN 9: BENEFIT ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">When two rules fight: <code>benefit</code> picks the winner</h2>
+        <p>Several patterns might match the same op. <code>benefit</code> is the priority number that decides which one the framework tries first — higher means "more profitable, try me first."</p>
+
+        <div class="badge-list">
+          <div class="badge-item">
+            <code class="badge-code">benefit = 2</code>
+            <span class="badge-desc">Tried first — the framework bets this one pays off more.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">benefit = 1</code>
+            <span class="badge-desc">Tried only if the higher-benefit patterns didn't match.</span>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is 'benefit' in a rewrite pattern?"</strong>
+            <p><strong>Model answer:</strong> A priority number. The framework orders patterns by benefit and tries higher-benefit (more profitable) patterns first.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 10: QUIZ ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Check your understanding</h2>
+        <p>No definitions to recite — these are the calls a real engineer makes.</p>
+
+        <div class="quiz-container" id="quiz-module5">
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Exactly. 'x + 0 → x' is a classic structural simplification — you express it as a rewrite pattern and register it for canonicalization. No new pass machinery needed."
+               data-explanation-wrong="Not quite. You don't write a custom pass or hand-edit the IR for something this simple — you express it as a rewrite pattern and let the Canonicalizer apply it.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Application</span>
+                <p>You want the compiler to fold <code>x + 0 → x</code> everywhere it appears. Which mechanism do you reach for?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Fork the dialect and rewrite its parser to drop the zero.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Write a rewrite pattern and register it for canonicalization.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Hand-edit every <code>add</code> op in the IR text by find-and-replace.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-c"
+               data-explanation-right="Right. DRR shines at simple tree-shaped match/replace. The moment you need nontrivial C++ logic on a value, you use a C++ pattern (or a NativeCodeCall escape hatch from DRR)."
+               data-explanation-wrong="Reconsider. DRR is purely declarative — it can't run arbitrary C++ math on a constant. For real logic you need a C++ pattern (or a NativeCodeCall).">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Decision</span>
+                <p>Your rewrite needs to call a C++ helper that does nontrivial math on the constant before replacing. C++ pattern or DRR?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>DRR — the one-liner is always preferable.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Neither — the Canonicalizer does math automatically.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>C++ — DRR handles simple tree rewrites; complex logic needs C++ or a NativeCodeCall.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-a"
+               data-explanation-right="Spot on. If you mutate the IR by hand instead of through the rewriter — or return success() without actually changing anything — the driver's bookkeeping goes stale and the greedy loop can spin forever."
+               data-explanation-wrong="Not the likely cause. A corrupted driver or an infinite loop almost always means the IR was changed outside the rewriter, or a pattern reported success without making a real change.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Debugging</span>
+                <p>Your pattern matches, but the IR gets corrupted or the driver loops forever. What did you most likely do wrong?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Mutated the IR directly instead of via the rewriter, or returned success without changing anything.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Set <code>benefit</code> too high.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Forgot to define the op in a dialect.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Exactly. The pattern sees the outer transpose, walks back to find the inner transpose, and replaces the whole thing with that inner transpose's original input — leaving just x."
+               data-explanation-wrong="Not quite. The two transposes cancel. The rule replaces the outer transpose with the ORIGINAL input that fed the inner transpose — the result is plain x.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Interview framing</span>
+                <p>Trace what <code>SimplifyRedundantTranspose</code> does to <code>transpose(transpose(x))</code>. What's left afterward?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>A single <code>transpose(x)</code>.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Just <code>x</code> — the two transposes cancel.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Nothing — the whole expression is deleted.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-c"
+               data-explanation-right="Right. Benefit is a priority number — when several patterns could match the same op, the framework tries higher-benefit ones first."
+               data-explanation-wrong="Not quite. Benefit doesn't control speed or correctness — it's the priority that orders which pattern the framework tries first when several could match.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Concept</span>
+                <p>An interviewer asks what the <code>benefit</code> argument controls. What's the precise answer?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>How fast the pattern runs.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Whether the rewrite is guaranteed correct.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Pattern priority — the order in which competing patterns are tried.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <button class="quiz-check-btn" onclick="checkQuiz('quiz-module5')">Check Answers</button>
+          <button class="quiz-reset-btn" onclick="resetQuiz('quiz-module5')">Try Again</button>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 11: BRIDGE TO NEXT MODULE ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Next: the same machinery, aimed lower</h2>
+        <p>You've seen match-and-replace clean up wasteful code. The exact same engine powers something bigger: dragging your program from high-level tensors all the way down toward machine code, one dialect at a time.</p>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">⬇️</div>
+          <div class="callout-content">
+            <strong class="callout-title">Coming up — Progressive Lowering</strong>
+            <p>Same match-and-replace machinery as
+              <span class="term" data-definition="Dialect Conversion is the MLIR framework that uses rewrite patterns to translate ops from one dialect into another, step by step, on the way down to hardware.">Dialect Conversion</span>,
+              now pointed at a larger goal: lowering each high-level op into cheaper, lower-level ops until you reach the metal.</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</section>

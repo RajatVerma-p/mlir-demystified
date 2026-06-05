@@ -1,0 +1,668 @@
+<section class="module" id="module-6" style="background: var(--color-bg)">
+  <div class="module-content">
+
+    <header class="module-header animate-in">
+      <span class="module-number">06</span>
+      <h1 class="module-title">Progressive Lowering — From Tensors to Machine Code</h1>
+      <p class="module-subtitle">How MLIR walks your beautiful, abstract program down to instructions the silicon actually understands — one small, faithful translation at a time.</p>
+    </header>
+
+    <div class="module-body">
+
+      <!-- ============ SCREEN 1: HOOK ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Your CPU has no idea what a "tensor" is</h2>
+        <p>Your <code>print(transpose(a) * transpose(b))</code> is gorgeous and abstract. Your processor only speaks raw machine instructions. Something has to walk that program down, step by step, until it reaches the metal.</p>
+        <p>That walk is called <strong>
+          <span class="term" data-definition="Lowering is translating operations from a higher, more abstract level down toward a lower, more machine-like level. It is the compiler walking your code closer to the hardware.">lowering</span>
+        </strong> — and it is MLIR&apos;s entire reason for existing.</p>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">🌐</div>
+          <div class="callout-content">
+            <strong class="callout-title">The metaphor: a chain of bilingual translators</strong>
+            <p>No single person speaks both ancient Sumerian and modern Japanese. So you chain experts: Sumerian → Greek → Latin → English → Japanese. Each hop is small, faithful, and handled by a specialist for that one pair.</p>
+          </div>
+        </div>
+
+        <p>MLIR lowers code exactly the same way: high-level <code>toy</code> → <code>affine</code> loops → <code>llvm</code> dialect → real LLVM IR → machine code. Each hop is small and well understood.</p>
+      </section>
+
+      <!-- ============ SCREEN 2: THE CHAIN OF TRANSLATORS (FLOW DIAGRAM) ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The descent, at a glance</h2>
+        <p>Notice the abstraction <em>dropping</em> at every step. Early stations think in math; late stations think in memory and registers.</p>
+
+        <div class="flow-steps">
+          <div class="flow-step">
+            <div class="flow-step-num">1</div>
+            <p><strong>toy</strong><br><small>tensors &amp; math</small></p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">2</div>
+            <p><strong>affine</strong><br><small>loops over buffers</small></p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">3</div>
+            <p><strong>llvm</strong><br><small>low-level ops</small></p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">4</div>
+            <p><strong>LLVM IR</strong><br><small>off to the backend</small></p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step">
+            <div class="flow-step-num">5</div>
+            <p><strong>machine code</strong><br><small>the silicon</small></p>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is 'lowering', and why is it 'progressive' / 'partial'?"</strong>
+            <p><strong>Model answer:</strong> Lowering is translating ops from a higher abstraction to a lower one. <em>Progressive</em> (or partial) means doing it in small steps through intermediate
+              <span class="term" data-definition="A dialect is a namespaced vocabulary pack of operations, types, and attributes — like toy, affine, or llvm. Multiple dialects coexist in one program.">dialects</span>
+              (toy → affine → llvm), optimizing at each level and letting dialects coexist — rather than one lossy jump straight to machine code.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 3: WHY NOT ONE BIG JUMP ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Why not just translate it all in one leap?</h2>
+        <p>You <em>could</em> try to jump straight from tensors to machine code. You shouldn&apos;t. Each intermediate level buys you something a single leap throws away.</p>
+
+        <div class="pattern-cards stagger-children">
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-2)">
+            <div class="pattern-icon" style="background: var(--color-actor-2)">♻️</div>
+            <h4 class="pattern-title">Reuse</h4>
+            <p class="pattern-desc">Each hop reuses an expert that already exists — the affine loop optimizer, LLVM&apos;s backend. You write the translation, not the destination.</p>
+          </div>
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-3)">
+            <div class="pattern-icon" style="background: var(--color-actor-3)">🔧</div>
+            <h4 class="pattern-title">Optimize at each level</h4>
+            <p class="pattern-desc">Loop fusion is easy in the <code>affine</code> dialect, impossible once it is raw branches. Optimize where the right information still exists.</p>
+          </div>
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-5)">
+            <div class="pattern-icon" style="background: var(--color-actor-5)">🎯</div>
+            <h4 class="pattern-title">Less lossy</h4>
+            <p class="pattern-desc">Small faithful hops preserve meaning. One giant jump drops high-level intent you can never recover.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 4: THE DIALECT CONVERSION FRAMEWORK ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The machinery: Dialect Conversion</h2>
+        <p>MLIR does the walk with the
+          <span class="term" data-definition="Dialect Conversion is MLIR&apos;s framework for lowering. You declare which ops are allowed in the output, supply patterns that rewrite illegal ops, and it legalizes the whole program automatically.">Dialect Conversion</span>
+          framework. It needs exactly three things.</p>
+
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-1)">📜</div>
+            <div>
+              <strong>1. A
+                <span class="term" data-definition="A ConversionTarget is the rulebook for the output: it declares which ops and dialects are legal (allowed to remain) and which are illegal (must be converted away).">ConversionTarget</span>
+              </strong>
+              <p>The rulebook declaring which ops/dialects are <em>legal</em> in the output versus <em>illegal</em>.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-2)">🔁</div>
+            <div>
+              <strong>2. A set of
+                <span class="term" data-definition="A rewrite pattern is a match-and-replace rule: when you see op X, produce ops Y. The same engine you met in the pattern-rewriting module.">rewrite patterns</span>
+              </strong>
+              <p>Match-and-replace rules that turn each <em>illegal</em> op into <em>legal</em> ones.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-3)">🔀</div>
+            <div>
+              <strong>3. (Optional) A
+                <span class="term" data-definition="A TypeConverter teaches the framework how to rewrite the TYPES on values and block arguments — for example, turning a tensor type into a memref type.">TypeConverter</span>
+              </strong>
+              <p>Rules for converting value and block-argument <em>types</em> — e.g. tensor → memref.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What three things does the Dialect Conversion framework need?"</strong>
+            <p><strong>Model answer:</strong> (1) a <strong>ConversionTarget</strong> declaring which ops/dialects are legal vs illegal; (2) a set of <strong>rewrite patterns</strong> to legalize the illegal ops; (3) optionally a <strong>TypeConverter</strong> to convert block-argument and operand types, such as tensor → memref.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 5: HERO CODE↔ENGLISH — THE CONVERSIONTARGET ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Writing the rulebook (the hero code)</h2>
+        <p>Here is the heart of Toy&apos;s lowering pass: defining what is allowed to survive into the output. Read the rulebook line by line.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — Ch-5.md</span>
+            <pre><code><span class="code-line"><span class="code-keyword">void</span> <span class="code-function">ToyToAffineLoweringPass::runOnOperation</span>() {</span>
+<span class="code-line">  <span class="code-comment">// The first thing to define is the conversion target.</span></span>
+<span class="code-line">  mlir::ConversionTarget <span class="code-function">target</span>(getContext());</span>
+<span class="code-line"></span>
+<span class="code-line">  <span class="code-comment">// Legal targets: a combination of the Affine, Arith, Func, and MemRef dialects.</span></span>
+<span class="code-line">  target.<span class="code-function">addLegalDialect</span>&lt;affine::AffineDialect, arith::ArithDialect,</span>
+<span class="code-line">                         func::FuncDialect, memref::MemRefDialect&gt;();</span>
+<span class="code-line"></span>
+<span class="code-line">  <span class="code-comment">// The Toy dialect is Illegal -&gt; conversion fails if any toy op survives...</span></span>
+<span class="code-line">  target.<span class="code-function">addIllegalDialect</span>&lt;ToyDialect&gt;();</span>
+<span class="code-line">  <span class="code-comment">// ...except toy.print, which we keep (partial lowering), as long as its</span></span>
+<span class="code-line">  <span class="code-comment">// operands have been lowered away from TensorType.</span></span>
+<span class="code-line">  target.<span class="code-function">addDynamicallyLegalOp</span>&lt;toy::PrintOp&gt;([](toy::PrintOp op) {</span>
+<span class="code-line">    <span class="code-keyword">return</span> llvm::<span class="code-function">none_of</span>(op-&gt;<span class="code-function">getOperandTypes</span>(), llvm::IsaPred&lt;TensorType&gt;);</span>
+<span class="code-line">  });</span>
+<span class="code-line">}</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Create the rulebook that says what is allowed in the <em>output</em>.</p>
+              <p class="tl">These dialects are the destination — ops from <code>affine</code>, <code>arith</code>, <code>func</code>, and <code>memref</code> are allowed to remain.</p>
+              <p class="tl">Toy ops are NOT allowed in the output. If any survive, the conversion fails — that is how we guarantee we actually lowered everything.</p>
+              <p class="tl">Exception: keep <code>toy.print</code>, but only if it is
+                <span class="term" data-definition="Dynamically legal means an op is only allowed to remain when a runtime check passes — here, only when toy.print no longer has any tensor operands. It is the &apos;partial&apos; in partial lowering.">dynamically legal</span>
+                — i.e. its operands are no longer tensors. This is the &quot;partial&quot; in partial lowering.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">💡</div>
+          <div class="callout-content">
+            <strong class="callout-title">Aha — it is the SAME engine from Module 5</strong>
+            <p>Lowering reuses the exact match-and-replace engine you met in Pattern Rewriting. A <strong>ConversionTarget</strong> is just &quot;patterns + a rulebook for when to stop.&quot; MLIR is patterns all the way down.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 6: PARTIAL VS FULL ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Partial vs full conversion</h2>
+        <p>That <code>toy.print</code> exception is the whole point of
+          <span class="term" data-definition="Partial conversion lowers most ops but tolerates some chosen illegal ops remaining. Full conversion demands that EVERY op become legal, or it fails.">partial conversion</span>.
+          Two strictness settings, one tradeoff.</p>
+
+        <div class="pattern-cards stagger-children">
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-5)">
+            <div class="pattern-icon" style="background: var(--color-actor-5)">✅</div>
+            <h4 class="pattern-title">Partial conversion</h4>
+            <p class="pattern-desc">Some illegal ops may remain. Toy uses this to keep <code>toy.print</code> alive while lowering all the compute to affine loops.</p>
+          </div>
+          <div class="pattern-card animate-in" style="border-top: 3px solid var(--color-actor-1)">
+            <div class="pattern-icon" style="background: var(--color-actor-1)">🛑</div>
+            <h4 class="pattern-title">Full conversion</h4>
+            <p class="pattern-desc">Every op must become legal. Anything illegal left over is a hard failure — your guarantee that nothing high-level slipped through.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "Difference between a full and a partial conversion?"</strong>
+            <p><strong>Model answer:</strong>
+              <span class="term" data-definition="Legalization is the framework&apos;s job of applying patterns until every op satisfies the ConversionTarget&apos;s legality rules.">Full conversion</span>
+              requires <em>all</em> ops become legal — anything illegal left over is a failure. Partial conversion allows some illegal ops to remain. Toy uses partial lowering (via a dynamically-legal op) to keep <code>toy.print</code> while lowering the compute to affine.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 7: TENSOR VS MEMREF ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">tensor vs memref — the classic question</h2>
+        <p>Why does <code>toy.print</code> care whether its operands are still tensors? Because lowering for the machine swaps abstract values for concrete memory. Straight from the Toy tutorial:</p>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">📖</div>
+          <div class="callout-content">
+            <strong class="callout-title">From the MLIR docs (Ch-5)</strong>
+            <p><em>&quot;Tensors represent an abstract value-typed sequence of data... they don&apos;t live in any memory. MemRefs, on the other hand, represent lower level buffer access, as they are concrete references to a region of memory.&quot;</em></p>
+          </div>
+        </div>
+
+        <div class="icon-rows">
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-2)">💭</div>
+            <div>
+              <strong><span class="term" data-definition="A tensor is an abstract, value-typed sequence of data — an SSA value that does not live in memory. It is immutable: it represents data, not a place that holds data.">tensor</span> — the idea of the data</strong>
+              <p>Abstract, immutable, value-typed. Does not live in memory. Pure math.</p>
+            </div>
+          </div>
+          <div class="icon-row">
+            <div class="icon-circle" style="background: var(--color-actor-4)">🗄️</div>
+            <div>
+              <strong><span class="term" data-definition="A memref is a concrete reference to an actual region of memory — a buffer you load from and store into. It is where the data physically lives.">memref</span> — the actual buffer</strong>
+              <p>A concrete reference to a region of memory you load from and store into.</p>
+            </div>
+          </div>
+        </div>
+
+        <p>Converting tensors → memrefs is called
+          <span class="term" data-definition="Bufferization is the lowering step that turns abstract tensors into concrete memref buffers, so the program can read and write real memory.">bufferization</span>
+          — and it is exactly the kind of job a <strong>TypeConverter</strong> handles.</p>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What&apos;s the difference between a tensor and a memref?"</strong>
+            <p><strong>Model answer:</strong> A <code>tensor</code> is an abstract, value-typed sequence of data that doesn&apos;t live in memory (an immutable SSA value). A <code>memref</code> is a concrete reference to an actual region of memory — a buffer you load and store into. Lowering for codegen converts tensors → memrefs, which is called bufferization.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 8: 3-LEVEL LAYER TOGGLE (CAPSTONE VISUAL 1) ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Watch the abstraction descend</h2>
+        <p>The same tiny computation, shown at three levels. Click the tabs and watch math become loops become low-level operations.</p>
+
+        <div class="layer-demo" id="layer-lowering">
+          <div class="layer-tabs">
+            <button class="layer-tab active" onclick="showLayer('toy')">toy</button>
+            <button class="layer-tab" onclick="showLayer('affine')">↓ affine</button>
+            <button class="layer-tab" onclick="showLayer('llvm')">↓ llvm</button>
+          </div>
+          <div class="layer-viewport">
+            <div class="layer" id="layer-toy" style="display:block">
+              <div class="translation-code" style="border-radius: var(--radius-md)">
+                <span class="translation-label">HIGH LEVEL — tensors &amp; math</span>
+                <pre><code><span class="code-line">%0 = <span class="code-string">"toy.transpose"</span>(%arg0) : (tensor&lt;<span class="code-number">2</span>x<span class="code-number">3</span>xf64&gt;) -&gt; tensor&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt;</span>
+<span class="code-line"><span class="code-string">"toy.print"</span>(%0) : (tensor&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt;) -&gt; ()</span></code></pre>
+              </div>
+            </div>
+            <div class="layer" id="layer-affine" style="display:none">
+              <div class="translation-code" style="border-radius: var(--radius-md)">
+                <span class="translation-label">MID LEVEL — loops over buffers</span>
+                <pre><code><span class="code-line">%0 = memref.<span class="code-function">alloc</span>() : memref&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt;</span>
+<span class="code-line">affine.<span class="code-keyword">for</span> %i = <span class="code-number">0</span> to <span class="code-number">3</span> {</span>
+<span class="code-line">  affine.<span class="code-keyword">for</span> %j = <span class="code-number">0</span> to <span class="code-number">2</span> {</span>
+<span class="code-line">    %v = affine.<span class="code-function">load</span> %arg0[%j, %i] : memref&lt;<span class="code-number">2</span>x<span class="code-number">3</span>xf64&gt;</span>
+<span class="code-line">    affine.<span class="code-function">store</span> %v, %0[%i, %j] : memref&lt;<span class="code-number">3</span>x<span class="code-number">2</span>xf64&gt;</span>
+<span class="code-line">  }</span>
+<span class="code-line">}</span></code></pre>
+              </div>
+            </div>
+            <div class="layer" id="layer-llvm" style="display:none">
+              <div class="translation-code" style="border-radius: var(--radius-md)">
+                <span class="translation-label">LOW LEVEL — pointers &amp; branches</span>
+                <pre><code><span class="code-line">%ptr = llvm.<span class="code-function">getelementptr</span> %base[%off] : (!llvm.ptr, i64) -&gt; !llvm.ptr</span>
+<span class="code-line">%v = llvm.<span class="code-function">load</span> %ptr : !llvm.ptr -&gt; f64</span>
+<span class="code-line">llvm.<span class="code-function">store</span> %v, %dst : f64, !llvm.ptr</span>
+<span class="code-line">llvm.<span class="code-function">br</span> ^bb1</span></code></pre>
+              </div>
+            </div>
+          </div>
+          <p class="layer-description" id="layer-desc">toy level: pure math on abstract tensors. No memory, no loops — just &quot;transpose this, print that.&quot;</p>
+        </div>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">🔎</div>
+          <div class="callout-content">
+            <strong class="callout-title">What just happened across the tabs</strong>
+            <p>The tensor became a memref buffer; one <code>transpose</code> exploded into nested loops; loads and stores became raw pointer arithmetic and branches. Same computation, three altitudes.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 9: TRANSITIVE LOWERING + PASSES ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Hops can chain automatically</h2>
+        <p>You never have to emit final-target ops directly. If you have a pattern toy → affine and another affine → llvm, the framework chains them. That is
+          <span class="term" data-definition="Transitive lowering: the conversion framework applies multiple patterns in sequence to legalize one op — A becomes B becomes C — as long as each hop has a pattern. You don&apos;t have to jump straight to the target.">transitive lowering</span>.</p>
+
+        <p>Each of these translations is packaged as a
+          <span class="term" data-definition="A pass is a self-contained transformation over the IR, rooted at some operation. Lowering, canonicalization, and optimization are all passes.">pass</span>,
+          and the
+          <span class="term" data-definition="The PassManager runs an ordered pipeline of passes, and can nest them per operation type. It is the conveyor belt your IR rides down.">PassManager</span>
+          runs them in order.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — Ch-3 / Ch-5</span>
+            <pre><code><span class="code-line">mlir::PassManager <span class="code-function">pm</span>(module-&gt;<span class="code-function">getName</span>());</span>
+<span class="code-line">pm.<span class="code-function">addNestedPass</span>&lt;mlir::toy::FuncOp&gt;(mlir::<span class="code-function">createCanonicalizerPass</span>());</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Build a pass pipeline for this module — the conveyor belt your IR rides down.</p>
+              <p class="tl"><code>addNestedPass&lt;FuncOp&gt;</code> means &quot;run this pass on every FuncOp.&quot; The PassManager runs your passes in order.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is a Pass and the PassManager?"</strong>
+            <p><strong>Model answer:</strong> A Pass is a self-contained transformation over IR rooted at an operation. The PassManager runs an ordered pipeline of passes — and can nest them per op type — analogous to LLVM&apos;s pass pipeline.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 10: THE LOWERING FLOW ANIMATION (CAPSTONE VISUAL 2) ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Trace your matmul to the metal</h2>
+        <p>Watch one program — &quot;your matmul&quot; — flow station to station. At each hop the abstraction drops, and high-level and low-level ops can coexist mid-flight.</p>
+
+        <div class="flow-animation" id="flow-lowering-pipeline" data-steps='[
+          {"highlight":"flow-actor-1","label":"Your program starts in the toy dialect: abstract tensors and high-level math like transpose and multiply."},
+          {"highlight":"flow-actor-2","label":"A lowering pass rewrites the compute into affine loops over memref buffers. Tensors become real memory. toy.print can still ride along.","packet":true,"from":"actor-1","to":"actor-2"},
+          {"highlight":"flow-actor-2","label":"Mid-flight, dialects MIX: leftover high-level ops coexist beside fresh low-level loop ops until everything is legalized."},
+          {"highlight":"flow-actor-3","label":"Loops and buffers lower into the llvm dialect: pointer arithmetic, loads, stores, and branches.","packet":true,"from":"actor-2","to":"actor-3"},
+          {"highlight":"flow-actor-4","label":"translateModuleToLLVMIR exports the llvm dialect to real LLVM IR — the form LLVM understands.","packet":true,"from":"actor-3","to":"actor-4"},
+          {"highlight":"flow-actor-5","label":"The LLVM JIT turns that IR into machine code your CPU runs. The journey ends at the silicon.","packet":true,"from":"actor-4","to":"actor-5"}
+        ]'>
+          <div class="flow-actors">
+            <div class="flow-actor" id="flow-actor-1">
+              <div class="flow-actor-icon">🧮</div>
+              <span>toy<br><small>tensors</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-2">
+              <div class="flow-actor-icon">🔁</div>
+              <span>affine + memref<br><small>loops over buffers</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-3">
+              <div class="flow-actor-icon">🔩</div>
+              <span>llvm dialect<br><small>low-level ops</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-4">
+              <div class="flow-actor-icon">📦</div>
+              <span>LLVM IR<br><small>real IR</small></span>
+            </div>
+            <div class="flow-actor" id="flow-actor-5">
+              <div class="flow-actor-icon">⚡</div>
+              <span>machine code<br><small>the metal</small></span>
+            </div>
+          </div>
+
+          <div class="flow-packet" id="flow-packet"></div>
+
+          <div class="flow-step-label" id="flow-label">Click "Next Step" to send your matmul down the chain of translators.</div>
+
+          <div class="flow-controls">
+            <button class="btn flow-next-btn">Next Step</button>
+            <button class="btn flow-reset-btn">Restart</button>
+            <span class="flow-progress"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 11: THE FINALE CODE↔ENGLISH — TO LLVM IR ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">The final hop — out to LLVM IR</h2>
+        <p>Once everything is in the
+          <span class="term" data-definition="The llvm dialect is MLIR&apos;s in-tree mirror of LLVM IR concepts. It is the last stop inside MLIR before you export to real LLVM IR.">llvm dialect</span>,
+          one call exports the whole module to real
+          <span class="term" data-definition="LLVM IR is the intermediate representation LLVM&apos;s backend consumes. From here, LLVM turns it into machine code for your specific CPU.">LLVM IR</span>.</p>
+
+        <div class="translation-block animate-in">
+          <div class="translation-code">
+            <span class="translation-label">CODE — Ch-6.md</span>
+            <pre><code><span class="code-line">std::unique_ptr&lt;llvm::Module&gt; llvmModule = mlir::<span class="code-function">translateModuleToLLVMIR</span>(module);</span></code></pre>
+          </div>
+          <div class="translation-english">
+            <span class="translation-label">PLAIN ENGLISH</span>
+            <div class="translation-lines">
+              <p class="tl">Once everything is in the LLVM <em>dialect</em>, this one call exports it to real LLVM IR — and from there LLVM&apos;s
+                <span class="term" data-definition="A JIT (Just-In-Time compiler) turns IR into machine code on the fly, right before running it — instead of producing a separate binary ahead of time.">JIT</span>
+                turns it into machine code your CPU runs. The journey ends at the metal.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎤</div>
+          <div class="callout-content">
+            <strong class="callout-title">Interview Question: "What is transitive lowering?"</strong>
+            <p><strong>Model answer:</strong> The conversion framework can apply multiple patterns in sequence to fully legalize one op. You don&apos;t emit final-target ops directly — you can lower toy → loops → llvm, and as long as each hop has a pattern, the process converges.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 12: QUIZ ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Check your understanding</h2>
+        <p>These are the situations a real ML-compiler engineer reasons through — no definitions to recite.</p>
+
+        <div class="quiz-container" id="quiz-module6">
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Exactly. The affine level still knows it is dealing with structured loops, so loop optimizations (fusion, tiling, reordering) are available there. Jump straight to llvm and that structure is gone."
+               data-explanation-wrong="Not quite. It is not about file size or compile speed. The reason is optimization: the affine level preserves loop structure, so loop optimizations are still possible there.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Architecture</span>
+                <p>Why lower through the <code>affine</code> dialect instead of jumping straight from <code>toy</code> to <code>llvm</code>?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Because <code>llvm</code> can&apos;t represent loops at all, so you must go through affine.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>To reuse loop optimizations available at the affine level — optimize while the loop structure still exists.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>To make the output file smaller and compile faster.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-c"
+               data-explanation-right="Right. A memref is a concrete reference to a real region of memory — a buffer you load and store into. A tensor is the abstract, value-typed idea of the data and lives in no memory."
+               data-explanation-wrong="Reconsider. The tensor is the abstract, immutable value that lives nowhere physical. The memref is the concrete buffer in actual memory.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Concept</span>
+                <p>tensor vs memref — which one lives in actual memory?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>The <code>tensor</code> — it is the real data, so it must be in memory.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Both live in memory; the only difference is the spelling.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>The <code>memref</code> — it is a concrete reference to a real region of memory.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-a"
+               data-explanation-right="Exactly. The target marked toy illegal, but no rewrite pattern existed to convert toy.transpose into legal ops — so it survived, and legalization failed. Add the missing pattern."
+               data-explanation-wrong="Not quite. This is not an LLVM bug or a memory problem. The target said toy ops are illegal, but nothing converted that op — the legalizing pattern is missing.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Debugging</span>
+                <p>Your conversion fails with <code>illegal operation toy.transpose remained</code>. What does that mean?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>A pattern to legalize <code>toy.transpose</code> was missing — the target marked toy illegal but nothing converted that op.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>LLVM ran out of memory while compiling the transpose.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span><code>toy.transpose</code> is a reserved keyword and can never be lowered.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-b"
+               data-explanation-right="Spot on. Partial conversion lets chosen illegal ops remain — and a dynamically-legal op rule keeps toy.print exactly when its operands are no longer tensors. Full conversion would reject the surviving print."
+               data-explanation-wrong="Reconsider. Full conversion demands EVERY op become legal, so a surviving toy.print would fail it. You want partial conversion with a dynamically-legal op.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Decision</span>
+                <p>You want to keep <code>toy.print</code> but lower everything else. Full or partial conversion?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Full conversion — it is stricter, so it is always the safer default.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Partial conversion — keep <code>toy.print</code> via a dynamically-legal op, lower the rest.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Neither — you must delete <code>toy.print</code> before lowering anything.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <div class="quiz-question-block"
+               data-correct="opt-c"
+               data-explanation-right="Exactly. Transitive lowering means the framework chains patterns — A to B to C — to legalize one op, so you never have to emit final-target ops directly. Each hop just needs its own pattern."
+               data-explanation-wrong="Not quite. Transitive lowering is not about running passes twice or about types. It means the framework chains multiple patterns in sequence to fully legalize one op.">
+            <div class="scenario-block">
+              <div class="scenario-context">
+                <span class="scenario-label">Scenario — Interview framing</span>
+                <p>An interviewer asks you to define <em>transitive lowering</em>. Which framing is correct?</p>
+              </div>
+            </div>
+            <div class="quiz-options">
+              <button class="quiz-option" data-value="opt-a" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Running the same pass twice in a row to make sure it converged.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-b" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Converting every value&apos;s type at once with a TypeConverter.</span>
+              </button>
+              <button class="quiz-option" data-value="opt-c" onclick="selectOption(this)">
+                <div class="quiz-option-radio"></div>
+                <span>Chaining multiple patterns in sequence (A→B→C) to fully legalize one op — no need to emit the final ops directly.</span>
+              </button>
+            </div>
+            <div class="quiz-feedback"></div>
+          </div>
+
+          <button class="quiz-check-btn" onclick="checkQuiz('quiz-module6')">Check Answers</button>
+          <button class="quiz-reset-btn" onclick="resetQuiz('quiz-module6')">Try Again</button>
+        </div>
+      </section>
+
+      <!-- ============ SCREEN 13: COURSE WRAP-UP — VOCABULARY YOU NOW OWN ============ -->
+      <section class="screen animate-in">
+        <h2 class="screen-heading">Vocabulary you now own</h2>
+        <p>You started not knowing what a tensor was. Look at the words you can now use — and defend — in an interview.</p>
+
+        <div class="badge-list">
+          <div class="badge-item">
+            <code class="badge-code">Operation</code>
+            <span class="badge-desc">The generic, type-erased unit of work — every op is one underneath.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">Region</code>
+            <span class="badge-desc">A nested area of code inside an op, holding blocks.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">Block</code>
+            <span class="badge-desc">A straight-line sequence of ops with no internal branches.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">Value</code>
+            <span class="badge-desc">A single result that flows from one op into another as an operand.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">SSA</code>
+            <span class="badge-desc">Each value is assigned exactly once — the backbone of the IR graph.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">Dialect</code>
+            <span class="badge-desc">A namespaced vocabulary pack of ops, types, and attributes.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">ODS / TableGen</code>
+            <span class="badge-desc">Declarative <code>.td</code> files that generate the C++ op classes.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">def-use chain</code>
+            <span class="badge-desc">The wiring from where a value is defined to everywhere it is used.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">rewrite pattern</code>
+            <span class="badge-desc">A match-and-replace rule the engine applies to transform IR.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">canonicalization</code>
+            <span class="badge-desc">Folding IR into its simplest standard form via patterns.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">lowering</code>
+            <span class="badge-desc">Translating ops from a higher abstraction toward the hardware.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">ConversionTarget</code>
+            <span class="badge-desc">The rulebook of what is legal in the lowered output.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">tensor</code>
+            <span class="badge-desc">Abstract, value-typed data that lives in no memory.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">memref</code>
+            <span class="badge-desc">A concrete reference to a real region of memory.</span>
+          </div>
+          <div class="badge-item">
+            <code class="badge-code">PassManager</code>
+            <span class="badge-desc">The conveyor belt that runs your passes in order.</span>
+          </div>
+        </div>
+
+        <div class="callout callout-accent">
+          <div class="callout-icon">🎓</div>
+          <div class="callout-content">
+            <strong class="callout-title">You did it</strong>
+            <p>You can now read an <code>.mlir</code> file, reason about how ML compilers like PyTorch/Inductor lower to the GPU and to LLVM, and ask an interviewer&apos;s questions right back at them. The vocabulary <em>is</em> the learning — and it is yours now.</p>
+          </div>
+        </div>
+
+        <div class="callout callout-info">
+          <div class="callout-icon">👋</div>
+          <div class="callout-content">
+            <strong class="callout-title">A warm sign-off</strong>
+            <p>Six modules ago, &quot;MLIR&quot; was just an acronym. Now it is a story you can tell: operations wired by values, grouped into dialects, rewritten by patterns, and walked down to the metal by progressive lowering. Go be the calmest person in the interview room.</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</section>
